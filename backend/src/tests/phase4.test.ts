@@ -45,15 +45,35 @@ describe('Bharat Airlines 2.0 — Phase 4 Commercial, Concurrency & Revenue Test
     expect(res.body.data.message).toMatch(/No flights are available/i);
   });
 
-  it('finds real 1-stop connecting itineraries through Indian hubs (DXB -> DEL -> SIN)', async () => {
+  it('finds real 1-stop connecting itineraries through Indian hubs (DXB -> DEL/BOM -> SIN)', async () => {
     const res = await request(app).get('/api/v1/public/flights/search?origin=DXB&destination=SIN');
     expect(res.status).toBe(200);
-    expect(res.body.data.flights).toEqual([]); // No direct flight
+    expect(res.body.data.flights).toEqual([]);
     expect(res.body.data.connections.length).toBeGreaterThanOrEqual(1);
-    const conn = res.body.data.connections[0];
-    expect(conn.viaHub).toBe('DEL');
-    expect(conn.legs.length).toBe(2);
-    expect(conn.layoverMinutes).toBeGreaterThanOrEqual(90);
+    const viaDel = res.body.data.connections.find((c: { viaHub: string }) => c.viaHub === 'DEL');
+    expect(viaDel).toBeTruthy();
+    expect(viaDel.legs).toHaveLength(2);
+    expect(viaDel.layoverMinutes).toBeGreaterThanOrEqual(75);
+    expect(viaDel.legs[0].originIata).toBe('DXB');
+    expect(viaDel.legs[1].destinationIata).toBe('SIN');
+    const illegal = res.body.data.connections.find((c: { connectionId: string }) => c.connectionId.includes('BH181'));
+    expect(illegal).toBeUndefined();
+    expect(res.body.data.offers.some((o: { kind: string }) => o.kind === 'CONNECTING')).toBe(true);
+  });
+
+  it('sells other foreign city pairs on one ticket when a hub bank connects them', async () => {
+    const day = new Date();
+    const travel = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 7))
+      .toISOString()
+      .slice(0, 10);
+    const dxbLhr = await request(app).get(`/api/v1/public/flights/search?origin=DXB&destination=LHR&date=${travel}`);
+    expect(dxbLhr.status).toBe(200);
+    expect(dxbLhr.body.data.connections.some((c: { viaHub: string }) => c.viaHub === 'DEL' || c.viaHub === 'BOM')).toBe(true);
+
+    const lhrDxb = await request(app).get(`/api/v1/public/flights/search?origin=LHR&destination=DXB&date=${travel}`);
+    expect(lhrDxb.body.data.connections.length).toBeGreaterThanOrEqual(1);
+    expect(lhrDxb.body.data.connections[0].layoverMinutes).toBeGreaterThanOrEqual(75);
+    expect(lhrDxb.body.data.connections[0].layoverMinutes).toBeLessThanOrEqual(16 * 60);
   });
 
   it('prevents two concurrent customers from buying the last seat', async () => {

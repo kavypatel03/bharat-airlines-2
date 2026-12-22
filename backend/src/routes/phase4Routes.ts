@@ -8,6 +8,7 @@ import { idempotencyMiddleware } from '../core/idempotency';
 import { wrapWithDataLabel } from '../core/dataEnvelope';
 import { postJournalEntry } from '../core/doubleEntryEngine';
 import { recordAuditEvent } from '../core/auditEngine';
+import { airportLocalDate, buildConnections, type ScheduleLeg } from '../core/connectionSearch';
 
 export const phase4Router = Router();
 
@@ -67,84 +68,82 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
 phase4Router.get('/public/flights/search', async (req, res) => {
   const origin = typeof req.query.origin === 'string' ? req.query.origin.toUpperCase().trim() : '';
   const destination = typeof req.query.destination === 'string' ? req.query.destination.toUpperCase().trim() : '';
+  const travelDate = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : '';
 
-  const filter: Record<string, unknown> = { status: { $ne: 'CANCELLED' }, seatsAvailable: { $gt: 0 } };
-  if (origin) filter.originIata = origin;
-  if (destination) filter.destinationIata = destination;
+  const sellableFilter: Record<string, unknown> = {
+    status: { $ne: 'CANCELLED' },
+    seatsAvailable: { $gt: 0 },
+    departureUtc: { $gt: new Date() },
+  };
 
-  const flights = await FlightSchedule.find(filter).sort({ departureUtc: 1 }).lean();
-  const payload = flights.map((f) => {
+  // City-pair search sells future seats only. An open search feeds the OCC board and includes today's operation.
+  const flights = origin || destination
+    ? await FlightSchedule.find({
+        ...sellableFilter,
+        ...(origin ? { originIata: origin } : {}),
+        ...(destination ? { destinationIata: destination } : {}),
+      })
+        .sort({ departureUtc: 1 })
+        .lean()
+    : await FlightSchedule.find({
+        status: { $ne: 'CANCELLED' },
+        departureUtc: { $gte: new Date(Date.now() - 18 * 3_600_000), $lte: new Date(Date.now() + 21 * 86_400_000) },
+      })
+        .sort({ departureUtc: 1 })
+        .lean();
+
+  const price = (f: (typeof flights)[number]) => {
     const taxINR = Math.round((f.baseFareINR * f.gstRatePct) / 100);
-    return {
-      ...f,
-      taxINR,
-      totalPriceWithTaxesINR: f.baseFareINR + taxINR,
-    };
-  });
+    return { ...f, taxINR, totalPriceWithTaxesINR: f.baseFareINR + taxINR };
+  };
 
-  // Real 1-stop hub connection finder when origin & destination are specified
-  const INDIAN_HUBS = ['DEL', 'BOM', 'BLR', 'HYD'];
-  const connections: Array<{
-    connectionId: string;
-    viaHub: string;
-    layoverMinutes: number;
-    seatsAvailable: number;
-    baseFareINR: number;
-    taxINR: number;
-    totalPriceWithTaxesINR: number;
-    legs: Array<(typeof payload)[number]>;
-  }> = [];
-
-  if (origin && destination && origin !== destination) {
-    const [firstLegs, secondLegs] = await Promise.all([
-      FlightSchedule.find({
-        originIata: origin,
-        destinationIata: { $in: INDIAN_HUBS },
-        status: { $ne: 'CANCELLED' },
-        seatsAvailable: { $gt: 0 },
-      }).lean(),
-      FlightSchedule.find({
-        originIata: { $in: INDIAN_HUBS },
-        destinationIata: destination,
-        status: { $ne: 'CANCELLED' },
-        seatsAvailable: { $gt: 0 },
-      }).lean(),
-    ]);
-
-    for (const l1 of firstLegs) {
-      for (const l2 of secondLegs) {
-        if (l1.destinationIata !== l2.originIata) continue;
-        // Minimum Connection Time (MCT): 90 minutes to 36 hours (flexible across scheduled days)
-        const rawGapMins = Math.round((new Date(l2.departureUtc).getTime() - new Date(l1.arrivalUtc).getTime()) / 60_000);
-        if (rawGapMins < 90 || rawGapMins > 36 * 60) continue;
-
-        const t1 = Math.round((l1.baseFareINR * l1.gstRatePct) / 100);
-        const t2 = Math.round((l2.baseFareINR * l2.gstRatePct) / 100);
-        const baseSum = l1.baseFareINR + l2.baseFareINR;
-        const taxSum = t1 + t2;
-        connections.push({
-          connectionId: `${l1.flightNumber}-${l2.flightNumber}`,
-          viaHub: l1.destinationIata,
-          layoverMinutes: rawGapMins,
-          seatsAvailable: Math.min(l1.seatsAvailable, l2.seatsAvailable),
-          baseFareINR: baseSum,
-          taxINR: taxSum,
-          totalPriceWithTaxesINR: baseSum + taxSum,
-          legs: [
-            { ...l1, taxINR: t1, totalPriceWithTaxesINR: l1.baseFareINR + t1 },
-            { ...l2, taxINR: t2, totalPriceWithTaxesINR: l2.baseFareINR + t2 },
-          ],
-        });
-      }
-    }
+  let payload = flights.map(price);
+  if (origin && destination && travelDate) {
+    payload = payload.filter((f) => airportLocalDate(new Date(f.departureUtc), f.originIata) === travelDate);
   }
 
-  const noResults = payload.length === 0 && connections.length === 0;
+  let connections: ReturnType<typeof buildConnections> = [];
+  if (origin && destination && origin !== destination) {
+    const inventory = (await FlightSchedule.find(sellableFilter).lean()) as ScheduleLeg[];
+    connections = buildConnections(origin, destination, inventory, travelDate || undefined);
+  }
+
+  const offers = [
+    ...payload.map((f) => ({
+      offerId: f.flightNumber,
+      kind: 'NONSTOP' as const,
+      stops: 0,
+      viaHub: null as string | null,
+      layoverMinutes: 0,
+      elapsedMinutes: Math.round((new Date(f.arrivalUtc).getTime() - new Date(f.departureUtc).getTime()) / 60_000),
+      seatsAvailable: f.seatsAvailable,
+      baseFareINR: f.baseFareINR,
+      taxINR: f.taxINR,
+      totalPriceWithTaxesINR: f.totalPriceWithTaxesINR,
+      legs: [f],
+    })),
+    ...connections.map((c) => ({
+      offerId: c.connectionId,
+      kind: 'CONNECTING' as const,
+      stops: 1,
+      viaHub: c.viaHub,
+      layoverMinutes: c.layoverMinutes,
+      elapsedMinutes: c.elapsedMinutes,
+      seatsAvailable: c.seatsAvailable,
+      baseFareINR: c.baseFareINR,
+      taxINR: c.taxINR,
+      totalPriceWithTaxesINR: c.totalPriceWithTaxesINR,
+      legs: c.legs,
+    })),
+  ].sort((a, b) => a.stops - b.stops || a.elapsedMinutes - b.elapsedMinutes || a.totalPriceWithTaxesINR - b.totalPriceWithTaxesINR);
+
+  const noResults = offers.length === 0;
   res.json(
     wrapWithDataLabel(
       {
         flights: payload,
         connections,
+        offers,
         message: noResults ? 'No flights are available for that search.' : undefined,
       },
       { dataLabel: 'SIMULATED', source: 'flight-schedule-inventory' }

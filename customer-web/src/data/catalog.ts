@@ -2,6 +2,44 @@ export type Lang = 'en' | 'hi' | 'gu';
 export type FareClass = 'ECONOMY' | 'PREMIUM_ECONOMY' | 'BUSINESS';
 export type PageKey = 'home' | 'flights' | 'trips' | 'corporate' | 'loyalty' | 'offers' | 'help' | 'profile';
 
+export const AIRPORT_TZ: Record<string, string> = {
+  DEL: 'Asia/Kolkata',
+  BOM: 'Asia/Kolkata',
+  BLR: 'Asia/Kolkata',
+  HYD: 'Asia/Kolkata',
+  AMD: 'Asia/Kolkata',
+  DXB: 'Asia/Dubai',
+  SIN: 'Asia/Singapore',
+  LHR: 'Europe/London',
+  FRA: 'Europe/Berlin',
+  SYD: 'Australia/Sydney',
+};
+
+export function formatAirportTime(iso: string, iata: string): string {
+  const tz = AIRPORT_TZ[iata] || 'UTC';
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(iso));
+}
+
+export function formatAirportDay(iso: string, iata: string): string {
+  const tz = AIRPORT_TZ[iata] || 'UTC';
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz,
+    day: '2-digit',
+    month: 'short',
+  }).format(new Date(iso));
+}
+
+export function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h}h ${String(m).padStart(2, '0')}m`;
+}
+
 export const AIRPORTS = [
   { iata: 'DEL', city: 'New Delhi', name: 'Indira Gandhi International' },
   { iata: 'BOM', city: 'Mumbai', name: 'Chhatrapati Shivaji Maharaj International' },

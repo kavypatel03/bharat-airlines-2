@@ -1,0 +1,143 @@
+/** Passenger connection rules for published Bharat Airlines flights. */
+
+export const INDIA_AIRPORTS = new Set(['DEL', 'BOM', 'BLR', 'HYD', 'AMD', 'MAA', 'CCU', 'COK', 'GOI']);
+
+export const AIRPORT_TZ: Record<string, string> = {
+  DEL: 'Asia/Kolkata',
+  BOM: 'Asia/Kolkata',
+  BLR: 'Asia/Kolkata',
+  HYD: 'Asia/Kolkata',
+  AMD: 'Asia/Kolkata',
+  MAA: 'Asia/Kolkata',
+  CCU: 'Asia/Kolkata',
+  COK: 'Asia/Kolkata',
+  GOI: 'Asia/Kolkata',
+  DXB: 'Asia/Dubai',
+  SIN: 'Asia/Singapore',
+  LHR: 'Europe/London',
+  FRA: 'Europe/Berlin',
+  SYD: 'Australia/Sydney',
+};
+
+/** Domestic turns at an Indian station: 45 min. Any international leg: 75 min. */
+export function minimumConnectMinutes(inboundOrigin: string, hub: string, outboundDest: string): number {
+  const domestic =
+    INDIA_AIRPORTS.has(inboundOrigin) && INDIA_AIRPORTS.has(hub) && INDIA_AIRPORTS.has(outboundDest);
+  return domestic ? 45 : 75;
+}
+
+export const MAX_CONNECT_MINUTES = 16 * 60;
+
+export function airportLocalDate(utc: Date, iata: string): string {
+  const tz = AIRPORT_TZ[iata] || 'UTC';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(utc);
+}
+
+export interface ScheduleLeg {
+  _id: unknown;
+  flightNumber: string;
+  originIata: string;
+  destinationIata: string;
+  departureUtc: Date | string;
+  arrivalUtc: Date | string;
+  aircraftRegistration?: string;
+  aircraftModel: string;
+  seatsTotal?: number;
+  seatsAvailable: number;
+  baseFareINR: number;
+  gstRatePct: number;
+  status: string;
+}
+
+export interface PricedLeg extends ScheduleLeg {
+  taxINR: number;
+  totalPriceWithTaxesINR: number;
+}
+
+export interface BuiltConnection {
+  connectionId: string;
+  viaHub: string;
+  layoverMinutes: number;
+  elapsedMinutes: number;
+  seatsAvailable: number;
+  baseFareINR: number;
+  taxINR: number;
+  totalPriceWithTaxesINR: number;
+  legs: PricedLeg[];
+}
+
+function priceLeg(f: ScheduleLeg): PricedLeg {
+  const taxINR = Math.round((f.baseFareINR * f.gstRatePct) / 100);
+  return { ...f, taxINR, totalPriceWithTaxesINR: f.baseFareINR + taxINR };
+}
+
+function asDate(v: Date | string): Date {
+  return v instanceof Date ? v : new Date(v);
+}
+
+/**
+ * Build legal 1-stop itineraries from flights that are actually in inventory.
+ * A connection is sold only when both legs have seats and the layover sits
+ * between minimum connect time and 16 hours.
+ */
+export function buildConnections(
+  origin: string,
+  destination: string,
+  inventory: ScheduleLeg[],
+  travelDate?: string
+): BuiltConnection[] {
+  if (!origin || !destination || origin === destination) return [];
+
+  const firstLegs = inventory.filter((f) => {
+    if (f.originIata !== origin || f.destinationIata === destination) return false;
+    if (!travelDate) return true;
+    return airportLocalDate(asDate(f.departureUtc), f.originIata) === travelDate;
+  });
+  const secondLegs = inventory.filter((f) => f.destinationIata === destination && f.originIata !== origin);
+
+  const found: BuiltConnection[] = [];
+  for (const l1 of firstLegs) {
+    for (const l2 of secondLegs) {
+      if (String(l1._id) === String(l2._id)) continue;
+      if (l1.destinationIata !== l2.originIata) continue;
+      if (l1.destinationIata === origin || l1.destinationIata === destination) continue;
+
+      const arrive = asDate(l1.arrivalUtc).getTime();
+      const depart = asDate(l2.departureUtc).getTime();
+      const gap = Math.round((depart - arrive) / 60_000);
+      const mct = minimumConnectMinutes(l1.originIata, l1.destinationIata, l2.destinationIata);
+      if (gap < mct || gap > MAX_CONNECT_MINUTES) continue;
+
+      const p1 = priceLeg(l1);
+      const p2 = priceLeg(l2);
+      const elapsed = Math.round((asDate(l2.arrivalUtc).getTime() - asDate(l1.departureUtc).getTime()) / 60_000);
+      found.push({
+        connectionId: `${l1.flightNumber}-${l2.flightNumber}`,
+        viaHub: l1.destinationIata,
+        layoverMinutes: gap,
+        elapsedMinutes: elapsed,
+        seatsAvailable: Math.min(l1.seatsAvailable, l2.seatsAvailable),
+        baseFareINR: p1.baseFareINR + p2.baseFareINR,
+        taxINR: p1.taxINR + p2.taxINR,
+        totalPriceWithTaxesINR: p1.totalPriceWithTaxesINR + p2.totalPriceWithTaxesINR,
+        legs: [p1, p2],
+      });
+    }
+  }
+
+  found.sort((a, b) => a.elapsedMinutes - b.elapsedMinutes || a.totalPriceWithTaxesINR - b.totalPriceWithTaxesINR);
+  const seen = new Set<string>();
+  const unique: BuiltConnection[] = [];
+  for (const c of found) {
+    if (seen.has(c.connectionId)) continue;
+    seen.add(c.connectionId);
+    unique.push(c);
+    if (unique.length >= 12) break;
+  }
+  return unique;
+}
