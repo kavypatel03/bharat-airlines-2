@@ -23,6 +23,7 @@ import { ModuleView, type ReadinessApprovePayload } from './components/ModuleVie
 import { VoiceBoardroomModal } from './components/VoiceBoardroomModal';
 import { OccGanttTimeline } from './components/OccGanttTimeline';
 import { RouteNetworkMap } from './components/RouteNetworkMap';
+import { apiUrl } from './api';
 import {
   AiGovernanceTestPanel,
   CargoBookingPanel,
@@ -31,8 +32,6 @@ import {
   LogDefectPanel,
   PublishFlightPanel,
 } from './components/InteractivePanels';
-
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:4000/api/v1';
 
 type TabKey =
   | 'overview'
@@ -147,7 +146,7 @@ export default function App() {
   }, []);
 
   async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-    const res = await fetch(`${API_BASE}${path}`, {
+    const res = await fetch(apiUrl(path), {
       ...init,
       headers: {
         'Content-Type': 'application/json',
@@ -226,7 +225,7 @@ export default function App() {
     e.preventDefault();
     setLoginError('');
     try {
-      const res = await fetch(`${API_BASE}/auth/login`, {
+      const res = await fetch(apiUrl('/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),

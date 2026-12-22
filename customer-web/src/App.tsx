@@ -39,11 +39,10 @@ import {
   type Lang,
   type PageKey,
 } from './data/catalog';
+import { apiUrl } from './data/api';
 import { TripsAndCheckInPage, type SavedTrip } from './pages/TripsAndCheckInPage';
 import { CorporatePage, HelpAndLegalPage, LoyaltyPage, OffersAndLayoverPage } from './pages/InfoAndPortalsPages';
 import { ProfilePage } from './pages/ProfilePage';
-
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:4000/api/v1';
 
 interface FlightResult {
   _id: string;
@@ -344,7 +343,7 @@ export default function App() {
 
   async function refreshOperatingRoutes() {
     try {
-      const res = await fetch(`${API_BASE}/public/flights/search`);
+      const res = await fetch(apiUrl('/public/flights/search'));
       if (!res.ok) throw new Error('offline');
       const json = await res.json();
       setOperatingFlights(Array.isArray(json?.data?.flights) ? json.data.flights : []);
@@ -401,7 +400,7 @@ export default function App() {
         destination: searchDest.trim().toUpperCase(),
         date: travelDate,
       });
-      const outRes = await fetch(`${API_BASE}/public/flights/search?${outQs.toString()}`);
+      const outRes = await fetch(apiUrl(`/public/flights/search?${outQs.toString()}`));
       if (!outRes.ok) throw new Error('Unable to reach flight schedule service.');
       const outJson = (await outRes.json()) as { data?: { offers?: FlightOffer[]; flights?: FlightResult[] } };
       setFlights(
@@ -432,7 +431,7 @@ export default function App() {
           destination: searchOrigin.trim().toUpperCase(),
           date: effectiveReturnDate,
         });
-        const retRes = await fetch(`${API_BASE}/public/flights/search?${retQs.toString()}`);
+        const retRes = await fetch(apiUrl(`/public/flights/search?${retQs.toString()}`));
         if (!retRes.ok) throw new Error('Unable to check return flight schedule.');
         const retJson = (await retRes.json()) as { data?: { offers?: FlightOffer[]; flights?: FlightResult[] } };
         setReturnFlights(
@@ -481,7 +480,7 @@ export default function App() {
         authMode === 'login'
           ? { email: userEmail, password }
           : { email: userEmail, password, fullName, consentMarketing };
-      const res = await fetch(`${API_BASE}${path}`, {
+      const res = await fetch(apiUrl(path), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -530,7 +529,7 @@ export default function App() {
     setNoticeMsg('');
     try {
       const paxName = passengerName.trim() || userName || 'Passenger';
-      const outRes = await fetch(`${API_BASE}/bookings`, {
+      const outRes = await fetch(apiUrl('/bookings'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -571,7 +570,7 @@ export default function App() {
 
       // Real second backend booking for Round Trip return leg
       if (tripType === 'ROUND_TRIP' && selectedReturnFlight) {
-        const retRes = await fetch(`${API_BASE}/bookings`, {
+        const retRes = await fetch(apiUrl('/bookings'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -587,7 +586,7 @@ export default function App() {
         const retJson = await retRes.json();
         if (!retRes.ok) {
           // Roll back outbound seat if return leg fails so we never leave a broken half-booked Round Trip
-          await fetch(`${API_BASE}/bookings/${outJson.data.pnr}/cancel`, {
+          await fetch(apiUrl(`/bookings/${outJson.data.pnr}/cancel`), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -638,7 +637,7 @@ export default function App() {
     setBusy(true);
     setErrorMsg('');
     try {
-      const res = await fetch(`${API_BASE}/bookings/${pnr}/pay`, {
+      const res = await fetch(apiUrl(`/bookings/${pnr}/pay`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -665,7 +664,7 @@ export default function App() {
     setBusy(true);
     setErrorMsg('');
     try {
-      const res = await fetch(`${API_BASE}/bookings/${pnr}/cancel`, {
+      const res = await fetch(apiUrl(`/bookings/${pnr}/cancel`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -690,7 +689,7 @@ export default function App() {
   async function logoutAllDevices() {
     if (!token) return;
     try {
-      await fetch(`${API_BASE}/auth/logout-all`, {
+      await fetch(apiUrl('/auth/logout-all'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });

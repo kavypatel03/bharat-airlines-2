@@ -17,3 +17,9 @@ Fresh, research-grade dual-app airline simulator and commercial web platform bui
 - Separate **Simulation Clock** vs real-world wall clock.
 - Immutable **Audit Event** log with linked corrections.
 - **Free-Tier & Production Cost Dashboard** with limit warnings.
+
+## Vercel API Configuration
+
+The `dashboard` and `customer-web` projects must each define `VITE_API_URL` in Vercel as the deployed backend URL ending in `/api/v1` (for example, `https://<backend-domain>/api/v1`). This value is embedded during the frontend build, so redeploy both projects after changing it.
+
+The backend project must define `CORS_ORIGINS` as a comma-separated list of the exact deployed frontend origins, without paths (for example, `https://bharat-airlines-2-s32p-two.vercel.app,https://<customer-web-domain>`). Redeploy the backend after changing this setting. Do not set a production frontend's `VITE_API_URL` to `localhost`.

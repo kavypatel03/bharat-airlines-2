@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Building2, Award, Gift, ShieldCheck, Search, Accessibility, Plus, Trash2, CheckCircle2, Clock } from 'lucide-react';
 import { FAQS, LAYOVER_TIERS, LOYALTY_TIERS } from '../data/catalog';
-
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:4000/api/v1';
+import { apiUrl } from '../data/api';
 
 export function CorporatePage() {
   const [companyName, setCompanyName] = useState('');
@@ -286,7 +285,7 @@ export function HelpAndLegalPage({
     }
     try {
       const caseCode = `SR-${Date.now().toString().slice(-6)}`;
-      const res = await fetch(`${API_BASE}/service-recovery`, {
+      const res = await fetch(apiUrl('/service-recovery'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

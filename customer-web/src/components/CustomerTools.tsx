@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Luggage, Award, Radio, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { FareClass } from '../data/catalog';
-
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:4000/api/v1';
+import { apiUrl } from '../data/api';
 
 const ROUTE_DISTANCES_KM: Record<string, number> = {
   'DEL-DXB': 2195,
@@ -85,7 +84,7 @@ export function CustomerToolsSection() {
     setStatusError('');
     setStatusResult(null);
     try {
-      const res = await fetch(`${API_BASE}/public/flights/search`);
+      const res = await fetch(apiUrl('/public/flights/search'));
       if (!res.ok) throw new Error('Unable to connect to live operations schedule.');
       const json = await res.json();
       const all: StatusFlight[] = Array.isArray(json?.data?.flights) ? json.data.flights : [];
