@@ -1,0 +1,187 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import request from 'supertest';
+import mongoose from 'mongoose';
+import { connectDatabase, disconnectDatabase } from '../config/db';
+import { env } from '../config/env';
+import { seedFoundationData } from '../core/seedFoundation';
+import { seedPhase4Data } from '../core/seedPhase4';
+import { createApp } from '../server';
+import { FlightSchedule } from '../models/Commercial';
+
+const app = createApp();
+let mdToken = '';
+let custToken = '';
+
+beforeAll(async () => {
+  await connectDatabase();
+  await mongoose.connection.dropDatabase();
+  await seedFoundationData();
+  await seedPhase4Data();
+
+  const mdLogin = await request(app).post('/api/v1/auth/login').send({
+    email: env.mdInitialEmail,
+    password: env.mdInitialPassword,
+  });
+  mdToken = mdLogin.body.token;
+
+  const reg = await request(app).post('/api/v1/auth/register').send({
+    email: 'buyer@example.com',
+    password: 'BuyerPassword@123',
+    fullName: 'Meera Shah',
+  });
+  custToken = reg.body.token;
+});
+
+afterAll(async () => {
+  await disconnectDatabase();
+});
+
+describe('Bharat Airlines 2.0 — Phase 4 Commercial, Concurrency & Revenue Tests', () => {
+  it('returns an empty list with no invented flights for unavailable routes', async () => {
+    const res = await request(app).get('/api/v1/public/flights/search?origin=AMD&destination=JFK');
+    expect(res.status).toBe(200);
+    expect(res.body.data.flights).toEqual([]);
+    expect(res.body.data.connections).toEqual([]);
+    expect(res.body.data.message).toMatch(/No flights are available/i);
+  });
+
+  it('finds real 1-stop connecting itineraries through Indian hubs (DXB -> DEL -> SIN)', async () => {
+    const res = await request(app).get('/api/v1/public/flights/search?origin=DXB&destination=SIN');
+    expect(res.status).toBe(200);
+    expect(res.body.data.flights).toEqual([]); // No direct flight
+    expect(res.body.data.connections.length).toBeGreaterThanOrEqual(1);
+    const conn = res.body.data.connections[0];
+    expect(conn.viaHub).toBe('DEL');
+    expect(conn.legs.length).toBe(2);
+    expect(conn.layoverMinutes).toBeGreaterThanOrEqual(90);
+  });
+
+  it('prevents two concurrent customers from buying the last seat', async () => {
+    const lastSeatFlight = await FlightSchedule.create({
+      flightNumber: 'BH999',
+      originIata: 'BOM',
+      destinationIata: 'SIN',
+      departureUtc: new Date(Date.now() + 5 * 86_400_000),
+      arrivalUtc: new Date(Date.now() + 5 * 86_400_000 + 5 * 3_600_000),
+      aircraftRegistration: 'VT-BHA',
+      aircraftModel: 'A320neo',
+      seatsTotal: 1,
+      seatsAvailable: 1,
+      baseFareINR: 15000,
+      gstRatePct: 5,
+      status: 'SCHEDULED',
+      dataLabel: 'SIMULATED',
+    });
+
+    const [r1, r2] = await Promise.all([
+      request(app)
+        .post('/api/v1/bookings')
+        .set('Authorization', `Bearer ${custToken}`)
+        .set('Idempotency-Key', 'race-seat-1')
+        .send({
+          flightScheduleId: lastSeatFlight._id.toString(),
+          customerEmail: 'buyer1@example.com',
+          passengers: [{ fullName: 'Passenger One' }],
+        }),
+      request(app)
+        .post('/api/v1/bookings')
+        .set('Authorization', `Bearer ${custToken}`)
+        .set('Idempotency-Key', 'race-seat-2')
+        .send({
+          flightScheduleId: lastSeatFlight._id.toString(),
+          customerEmail: 'buyer2@example.com',
+          passengers: [{ fullName: 'Passenger Two' }],
+        }),
+    ]);
+
+    const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409]);
+
+    const refreshed = await FlightSchedule.findById(lastSeatFlight._id).lean();
+    expect(refreshed?.seatsAvailable).toBe(0);
+  });
+
+  it('blocks backup hotel booking when undisciplined/undisclosed', async () => {
+    const flight = await FlightSchedule.findOne({ flightNumber: 'BH402' }).lean();
+    const res = await request(app)
+      .post('/api/v1/bookings')
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'hotel-backup-block')
+      .send({
+        flightScheduleId: flight!._id.toString(),
+        customerEmail: 'buyer@example.com',
+        passengers: [{ fullName: 'Meera Shah' }],
+        hotelBackupRequired: true,
+        hotelBackupDisclosed: false,
+      });
+    expect(res.status).toBe(409);
+  });
+
+  it('separates deferred ticket revenue from flown revenue and restores inventory on cancellation', async () => {
+    const flight = await FlightSchedule.findOne({ flightNumber: 'BH402' }).lean();
+    const seatsBefore = flight!.seatsAvailable;
+
+    // 1. Book
+    const bk = await request(app)
+      .post('/api/v1/bookings')
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'rev-flow-bk-1')
+      .send({
+        flightScheduleId: flight!._id.toString(),
+        customerEmail: 'buyer@example.com',
+        passengers: [{ fullName: 'Meera Shah' }],
+      });
+    expect(bk.status).toBe(201);
+    const pnr = bk.body.data.pnr;
+
+    // 2. Pay -> Deferred Revenue
+    const pay = await request(app)
+      .post(`/api/v1/bookings/${pnr}/pay`)
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'rev-flow-pay-1')
+      .send({ simulateOutcome: 'SUCCESS' });
+    expect(pay.status).toBe(200);
+    expect(pay.body.data.ticketStatus).toBe('ISSUED');
+
+    const tb1 = await request(app).get('/api/v1/ledger/trial-balance').set('Authorization', `Bearer ${mdToken}`);
+    expect(tb1.body.data.balanced).toBe(true);
+    expect(tb1.body.data.highlights.deferredTicketRevenueINR).toBe(10000);
+    expect(tb1.body.data.highlights.flownPassengerRevenueINR).toBe(0);
+
+    // 3. Mark flown -> Flown Revenue
+    const flown = await request(app)
+      .post(`/api/v1/bookings/${pnr}/mark-flown`)
+      .set('Authorization', `Bearer ${mdToken}`);
+    expect(flown.status).toBe(200);
+    const tb2 = await request(app).get('/api/v1/ledger/trial-balance').set('Authorization', `Bearer ${mdToken}`);
+    expect(tb2.body.data.balanced).toBe(true);
+    expect(tb2.body.data.highlights.deferredTicketRevenueINR).toBe(0);
+    expect(tb2.body.data.highlights.flownPassengerRevenueINR).toBe(10000);
+
+    // 4. Separate booking cancel -> restores seat & creates refund liability
+    const bk2 = await request(app)
+      .post('/api/v1/bookings')
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'cancel-flow-bk-2')
+      .send({
+        flightScheduleId: flight!._id.toString(),
+        customerEmail: 'buyer@example.com',
+        passengers: [{ fullName: 'Rohan Shah' }],
+      });
+    const pnr2 = bk2.body.data.pnr;
+    await request(app)
+      .post(`/api/v1/bookings/${pnr2}/pay`)
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'cancel-flow-pay-2')
+      .send({ simulateOutcome: 'SUCCESS' });
+    const cancel = await request(app)
+      .post(`/api/v1/bookings/${pnr2}/cancel`)
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'cancel-flow-can-2');
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.data.paymentStatus).toBe('REFUND_PENDING');
+
+    const flightAfter = await FlightSchedule.findById(flight!._id).lean();
+    expect(flightAfter!.seatsAvailable).toBe(seatsBefore - 1); // only flown booking still occupies a seat
+  });
+});

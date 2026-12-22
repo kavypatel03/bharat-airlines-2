@@ -1,0 +1,56 @@
+{
+  "contractVersion": "2.0.0",
+  "service": "Bharat Airlines 2.0 Command Center & Customer API",
+  "baseUrl": "http://localhost:4000",
+  "apiPrefix": "/api/v1",
+  "headers": {
+    "authorization": "Bearer <jwt>",
+    "idempotencyKey": "Idempotency-Key (required for mutating booking, payment, refund, and ledger endpoints)"
+  },
+  "dataLabels": ["REAL", "SIMULATED", "ESTIMATED", "MANUAL", "UNVERIFIED"],
+  "roles": [
+    "MD",
+    "FINANCE",
+    "SAFETY",
+    "ENGINEER",
+    "PILOT",
+    "STATION_MANAGER",
+    "SUPPLIER",
+    "CORPORATE",
+    "CUSTOMER"
+  ],
+  "supportedLanguages": ["en", "hi", "gu"],
+  "endpoints": {
+    "phase1Foundation": {
+      "health": "GET /api/v1/health",
+      "theme": "GET /api/v1/shared/theme",
+      "contract": "GET /api/v1/shared/contract",
+      "authRegister": "POST /api/v1/auth/register",
+      "authLogin": "POST /api/v1/auth/login",
+      "authMe": "GET /api/v1/auth/me",
+      "authLogoutAll": "POST /api/v1/auth/logout-all",
+      "dataSourcesList": "GET /api/v1/data-sources",
+      "dataSourcesUpsert": "POST /api/v1/data-sources",
+      "simClockGet": "GET /api/v1/sim-clock",
+      "simClockAdvance": "POST /api/v1/sim-clock/advance",
+      "simClockMode": "PATCH /api/v1/sim-clock/mode",
+      "ledgerAccounts": "GET /api/v1/ledger/accounts",
+      "ledgerEntries": "GET /api/v1/ledger/entries",
+      "ledgerPost": "POST /api/v1/ledger/entries",
+      "ledgerReverse": "POST /api/v1/ledger/entries/:entryNumber/reverse",
+      "ledgerTrialBalance": "GET /api/v1/ledger/trial-balance",
+      "auditEvents": "GET /api/v1/audit",
+      "auditCorrect": "POST /api/v1/audit/:eventId/correct",
+      "costsDashboard": "GET /api/v1/infrastructure-costs",
+      "costsUpsert": "POST /api/v1/infrastructure-costs"
+    },
+    "plannedPhases": {
+      "phase2Readiness": "/api/v1/readiness, /api/v1/stations, /api/v1/traffic-rights, /api/v1/procurement",
+      "phase3SafeOps": "/api/v1/sms, /api/v1/airworthiness, /api/v1/fleet, /api/v1/network, /api/v1/crew, /api/v1/fuel, /api/v1/disruptions",
+      "phase4Commercial": "/api/v1/public/flights, /api/v1/bookings, /api/v1/revenue-accounting, /api/v1/service-recovery, /api/v1/legal",
+      "phase5Expansion": "/api/v1/cargo, /api/v1/competitors",
+      "phase6Intelligence": "/api/v1/sustainability, /api/v1/kpis, /api/v1/ai-governance, /api/v1/inbox",
+      "phase7Signature": "/api/v1/journey-companion, /api/v1/groups, /api/v1/loyalty"
+    }
+  }
+}
