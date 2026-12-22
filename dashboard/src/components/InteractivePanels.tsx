@@ -31,14 +31,23 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
   const [model, setModel] = useState('A350-900');
   const [seats, setSeats] = useState(280);
   const [fare, setFare] = useState(18500);
+  const [departureUtc, setDepartureUtc] = useState(() =>
+    new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 16)
+  );
+  const [arrivalUtc, setArrivalUtc] = useState(() =>
+    new Date(Date.now() + 10 * 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 16)
+  );
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      const dep = new Date(Date.now() + 10 * 86_400_000);
-      const arr = new Date(dep.getTime() + 5.5 * 3_600_000);
+      const dep = new Date(`${departureUtc}:00Z`);
+      const arr = new Date(`${arrivalUtc}:00Z`);
+      if (!Number.isFinite(dep.getTime()) || !Number.isFinite(arr.getTime()) || arr <= dep || dep <= new Date()) {
+        throw new Error('Enter a future departure and an arrival after departure (UTC).');
+      }
       await apiFetch('/flights', {
         method: 'POST',
         body: JSON.stringify({
@@ -67,8 +76,26 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
       <h3 style={{ fontSize: 18, marginBottom: 10 }}>Publish New Live Flight (Syncs to Customer Web)</h3>
       <div style={gridStyle}>
         <div><label style={labelStyle}>Flight No.</label><input className="input" value={flightNumber} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} required /></div>
-        <div><label style={labelStyle}>Origin</label><input className="input" maxLength={3} value={origin} onChange={(e) => setOrigin(e.target.value.toUpperCase())} required /></div>
-        <div><label style={labelStyle}>Destination</label><input className="input" maxLength={3} value={dest} onChange={(e) => setDest(e.target.value.toUpperCase())} required /></div>
+        <div><label style={labelStyle}>Origin IATA</label><input className="input" maxLength={3} pattern="[A-Za-z]{3}" value={origin} onChange={(e) => setOrigin(e.target.value.toUpperCase())} required /></div>
+        <div><label style={labelStyle}>Destination IATA</label><input className="input" maxLength={3} pattern="[A-Za-z]{3}" value={dest} onChange={(e) => setDest(e.target.value.toUpperCase())} required /></div>
+        <div>
+          <label style={labelStyle}>Departure (UTC)</label>
+          <input
+            className="input"
+            type="datetime-local"
+            value={departureUtc}
+            onChange={(e) => {
+              const nextDeparture = e.target.value;
+              setDepartureUtc(nextDeparture);
+              const departure = new Date(`${nextDeparture}:00Z`);
+              if (Number.isFinite(departure.getTime())) {
+                setArrivalUtc(new Date(departure.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 16));
+              }
+            }}
+            required
+          />
+        </div>
+        <div><label style={labelStyle}>Arrival (UTC)</label><input className="input" type="datetime-local" value={arrivalUtc} onChange={(e) => setArrivalUtc(e.target.value)} required /></div>
         <div>
           <label style={labelStyle}>Aircraft</label>
           <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
@@ -82,6 +109,9 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
         <div><label style={labelStyle}>Base Fare (₹)</label><input className="input" type="number" min={1000} value={fare} onChange={(e) => setFare(Number(e.target.value))} required /></div>
         <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Publishing...' : 'Publish Live Flight'}</button>
       </div>
+      <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '8px 0 0' }}>
+        Enter scheduled times in UTC. Published legs with valid transfer windows are combined into bookable connections automatically.
+      </p>
     </form>
   );
 }

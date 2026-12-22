@@ -76,6 +76,91 @@ describe('Bharat Airlines 2.0 — Phase 4 Commercial, Concurrency & Revenue Test
     expect(lhrDxb.body.data.connections[0].layoverMinutes).toBeLessThanOrEqual(16 * 60);
   });
 
+  it('creates one booking for every leg of a connection and restores all seats on cancellation', async () => {
+    const now = new Date();
+    const travelDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 7))
+      .toISOString()
+      .slice(0, 10);
+    const search = await request(app).get(
+      `/api/v1/public/flights/search?origin=DXB&destination=SIN&date=${travelDate}`
+    );
+    expect(search.status).toBe(200);
+    const offer = search.body.data.offers.find(
+      (candidate: { kind: string; viaHub: string; legs: Array<{ flightNumber: string }> }) =>
+        candidate.kind === 'CONNECTING' &&
+        candidate.viaHub === 'DEL' &&
+        candidate.legs.some((leg) => leg.flightNumber === 'BH403') &&
+        candidate.legs.some((leg) => leg.flightNumber === 'BH510')
+    );
+    expect(offer).toBeTruthy();
+
+    const flightIds = offer.legs.map((leg: { _id: string }) => leg._id);
+    const before = await FlightSchedule.find({ _id: { $in: flightIds } }).lean();
+    const seatsBefore = new Map(before.map((flight) => [String(flight._id), flight.seatsAvailable]));
+    const booking = await request(app)
+      .post('/api/v1/bookings')
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'connecting-itinerary-booking')
+      .send({
+        flightScheduleIds: flightIds,
+        customerEmail: 'buyer@example.com',
+        passengers: [{ fullName: 'Meera Shah' }],
+      });
+
+    expect(booking.status).toBe(201);
+    expect(booking.body.data.originIata).toBe('DXB');
+    expect(booking.body.data.destinationIata).toBe('SIN');
+    expect(booking.body.data.segments).toHaveLength(2);
+    expect(booking.body.data.flightNumber).toContain('BH403');
+    expect(booking.body.data.flightNumber).toContain('BH510');
+
+    const held = await FlightSchedule.find({ _id: { $in: flightIds } }).lean();
+    expect(held.every((flight) => flight.seatsAvailable === seatsBefore.get(String(flight._id))! - 1)).toBe(true);
+
+    const cancelled = await request(app)
+      .post(`/api/v1/bookings/${booking.body.data.pnr}/cancel`)
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'connecting-itinerary-cancel');
+    expect(cancelled.status).toBe(200);
+    const restored = await FlightSchedule.find({ _id: { $in: flightIds } }).lean();
+    expect(restored.every((flight) => flight.seatsAvailable === seatsBefore.get(String(flight._id)))).toBe(true);
+  });
+
+  it('rejects malformed departure dates instead of silently searching another day', async () => {
+    const res = await request(app).get(
+      '/api/v1/public/flights/search?origin=DXB&destination=SIN&date=2026-02-31'
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects invalid flight schedules before publishing them', async () => {
+    const departureUtc = new Date(Date.now() + 5 * 86_400_000);
+    const validSchedule = {
+      flightNumber: 'BH700',
+      originIata: 'DXB',
+      destinationIata: 'DEL',
+      departureUtc: departureUtc.toISOString(),
+      arrivalUtc: new Date(departureUtc.getTime() + 3 * 3_600_000).toISOString(),
+      aircraftRegistration: 'VT-BHZ',
+      aircraftModel: 'A320neo',
+      seatsTotal: 180,
+      baseFareINR: 10000,
+      gstRatePct: 5,
+    };
+
+    const invalidDuration = await request(app)
+      .post('/api/v1/flights')
+      .set('Authorization', `Bearer ${mdToken}`)
+      .send({ ...validSchedule, arrivalUtc: new Date(departureUtc.getTime() - 3_600_000).toISOString() });
+    expect(invalidDuration.status).toBe(400);
+
+    const sameAirport = await request(app)
+      .post('/api/v1/flights')
+      .set('Authorization', `Bearer ${mdToken}`)
+      .send({ ...validSchedule, destinationIata: 'DXB' });
+    expect(sameAirport.status).toBe(400);
+  });
+
   it('prevents two concurrent customers from buying the last seat', async () => {
     const lastSeatFlight = await FlightSchedule.create({
       flightNumber: 'BH999',

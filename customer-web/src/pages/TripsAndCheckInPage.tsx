@@ -1,12 +1,20 @@
 import { useState } from 'react';
 import { Ticket, CheckCircle2, Accessibility, XCircle } from 'lucide-react';
 import { BoardingPassModal } from '../components/BoardingPassModal';
+import { formatAirportDay, formatAirportTime } from '../data/catalog';
 
 export interface SavedTrip {
   pnr: string;
   flightNumber: string;
   originIata: string;
   destinationIata: string;
+  segments?: Array<{
+    flightNumber: string;
+    originIata: string;
+    destinationIata: string;
+    departureUtc?: string;
+    arrivalUtc?: string;
+  }>;
   cabinClass: string;
   passengerName: string;
   baseFareINR: number;
@@ -32,7 +40,10 @@ interface Props {
 
 export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onCancelTrip, onCheckIn }: Props) {
   const [lookupPnr, setLookupPnr] = useState('');
-  const [activePass, setActivePass] = useState<SavedTrip | null>(null);
+  const [activePass, setActivePass] = useState<{
+    trip: SavedTrip;
+    segment: NonNullable<SavedTrip['segments']>[number];
+  } | null>(null);
 
   const visible = lookupPnr.trim()
     ? trips.filter((t) => t.pnr.toUpperCase().includes(lookupPnr.trim().toUpperCase()))
@@ -42,12 +53,12 @@ export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onC
     <div style={{ display: 'grid', gap: 20 }}>
       {activePass && (
         <BoardingPassModal
-          pnr={activePass.pnr}
-          passengerName={activePass.passengerName}
-          flightNumber={activePass.flightNumber}
-          originIata={activePass.originIata}
-          destinationIata={activePass.destinationIata}
-          cabinClass={activePass.cabinClass}
+          pnr={activePass.trip.pnr}
+          passengerName={activePass.trip.passengerName}
+          flightNumber={activePass.segment.flightNumber}
+          originIata={activePass.segment.originIata}
+          destinationIata={activePass.segment.destinationIata}
+          cabinClass={activePass.trip.cabinClass}
           onClose={() => setActivePass(null)}
         />
       )}
@@ -78,6 +89,9 @@ export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onC
       ) : (
         visible.map((trip) => {
           const isCheckedIn = checkedInPnrs.includes(trip.pnr);
+          const segments = trip.segments?.length
+            ? trip.segments
+            : [{ flightNumber: trip.flightNumber, originIata: trip.originIata, destinationIata: trip.destinationIata }];
           return (
             <article key={trip.pnr} className="surface-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, alignItems: 'start' }}>
@@ -87,7 +101,17 @@ export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onC
                     <span className={trip.ticketStatus === 'ISSUED' ? 'pill pill-success' : 'pill'}>{trip.ticketStatus}</span>
                     <span className="pill">{trip.paymentStatus}</span>
                   </div>
-                  <h2 style={{ fontSize: 26 }}>{trip.flightNumber} · {trip.originIata} → {trip.destinationIata}</h2>
+                  <h2 style={{ fontSize: 26 }}>{trip.originIata} → {trip.destinationIata}</h2>
+                  <div style={{ display: 'grid', gap: 5, marginTop: 8 }}>
+                    {segments.map((segment, index) => (
+                      <p key={`${segment.flightNumber}-${index}`} style={{ margin: 0, fontSize: 13, color: 'var(--ink-secondary)' }}>
+                        Flight {index + 1}: <strong>{segment.flightNumber}</strong> · {segment.originIata}
+                        {segment.departureUtc && ` ${formatAirportTime(segment.departureUtc, segment.originIata)} (${formatAirportDay(segment.departureUtc, segment.originIata)})`}
+                        {' → '}{segment.destinationIata}
+                        {segment.arrivalUtc && ` ${formatAirportTime(segment.arrivalUtc, segment.destinationIata)} (${formatAirportDay(segment.arrivalUtc, segment.destinationIata)})`}
+                      </p>
+                    ))}
+                  </div>
                   <p style={{ margin: '6px 0', fontSize: 14, color: 'var(--ink-secondary)' }}>
                     Passenger: <strong>{trip.passengerName}</strong> · Cabin: {trip.cabinClass.replace('_', ' ')}
                   </p>
@@ -125,16 +149,22 @@ export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onC
                       className="btn-primary"
                       onClick={() => {
                         onCheckIn(trip.pnr);
-                        setActivePass(trip);
+                        setActivePass({ trip, segment: segments[0] });
                       }}
                     >
                       Online Check-In
                     </button>
                   )}
                   {isCheckedIn && (
-                    <button className="btn-primary" onClick={() => setActivePass(trip)}>
-                      View Boarding Pass
-                    </button>
+                    segments.map((segment, index) => (
+                      <button
+                        key={`${segment.flightNumber}-${index}`}
+                        className="btn-primary"
+                        onClick={() => setActivePass({ trip, segment })}
+                      >
+                        Boarding Pass · {segment.flightNumber}
+                      </button>
+                    ))
                   )}
                   {trip.ticketStatus !== 'CANCELLED' && trip.ticketStatus !== 'FLOWN' && (
                     <button className="btn-outline" disabled={busy} onClick={() => void onCancelTrip(trip.pnr)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>

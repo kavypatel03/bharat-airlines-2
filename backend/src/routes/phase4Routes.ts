@@ -8,7 +8,12 @@ import { idempotencyMiddleware } from '../core/idempotency';
 import { wrapWithDataLabel } from '../core/dataEnvelope';
 import { postJournalEntry } from '../core/doubleEntryEngine';
 import { recordAuditEvent } from '../core/auditEngine';
-import { airportLocalDate, buildConnections, type ScheduleLeg } from '../core/connectionSearch';
+import {
+  airportLocalDate,
+  buildConnections,
+  connectionLayoverMinutes,
+  type ScheduleLeg,
+} from '../core/connectionSearch';
 
 export const phase4Router = Router();
 
@@ -29,6 +34,18 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
     seatsTotal: z.number().int().min(10).max(500),
     baseFareINR: z.number().positive(),
     gstRatePct: z.number().min(0).max(28).default(5),
+  }).superRefine((flight, context) => {
+    if (flight.originIata.toUpperCase() === flight.destinationIata.toUpperCase()) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['destinationIata'], message: 'Origin and destination must differ.' });
+    }
+    const departure = new Date(flight.departureUtc).getTime();
+    const arrival = new Date(flight.arrivalUtc).getTime();
+    if (departure <= Date.now()) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['departureUtc'], message: 'A new flight must depart in the future.' });
+    }
+    if (arrival - departure < 30 * 60_000 || arrival - departure > 24 * 60 * 60_000) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['arrivalUtc'], message: 'Flight duration must be between 30 minutes and 24 hours.' });
+    }
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -68,10 +85,21 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
 phase4Router.get('/public/flights/search', async (req, res) => {
   const origin = typeof req.query.origin === 'string' ? req.query.origin.toUpperCase().trim() : '';
   const destination = typeof req.query.destination === 'string' ? req.query.destination.toUpperCase().trim() : '';
-  const travelDate = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : '';
+  const requestedDate = typeof req.query.date === 'string' ? req.query.date : '';
+  const parsedDate = requestedDate ? new Date(`${requestedDate}T00:00:00.000Z`) : null;
+  const validDate =
+    parsedDate &&
+    /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
+    !Number.isNaN(parsedDate.getTime()) &&
+    parsedDate.toISOString().slice(0, 10) === requestedDate;
+  if (req.query.date !== undefined && !validDate) {
+    res.status(400).json({ error: 'Travel date must be a valid YYYY-MM-DD date.' });
+    return;
+  }
+  const travelDate = validDate ? requestedDate : '';
 
   const sellableFilter: Record<string, unknown> = {
-    status: { $ne: 'CANCELLED' },
+    status: { $in: ['SCHEDULED', 'DELAYED'] },
     seatsAvailable: { $gt: 0 },
     departureUtc: { $gt: new Date() },
   };
@@ -160,7 +188,8 @@ phase4Router.post(
   idempotencyMiddleware({ required: true }),
   async (req: AuthedRequest, res) => {
     const schema = z.object({
-      flightScheduleId: z.string().min(12),
+      flightScheduleId: z.string().min(12).optional(),
+      flightScheduleIds: z.array(z.string().min(12)).min(1).max(2).optional(),
       customerEmail: z.string().email(),
       passengers: z
         .array(
@@ -174,7 +203,10 @@ phase4Router.post(
       hotelBackupRequired: z.boolean().optional(),
       hotelBackupDisclosed: z.boolean().optional(),
       hotelBackupName: z.string().optional(),
-    });
+    }).refine(
+      (data) => Boolean(data.flightScheduleId) !== Boolean(data.flightScheduleIds?.length),
+      { message: 'Provide either flightScheduleId or flightScheduleIds.', path: ['flightScheduleIds'] }
+    );
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid booking request.', details: parsed.error.flatten() });
@@ -189,51 +221,113 @@ phase4Router.post(
     }
 
     const seatCount = parsed.data.passengers.length;
+    const scheduleIds = parsed.data.flightScheduleIds ?? [parsed.data.flightScheduleId!];
+    if (new Set(scheduleIds).size !== scheduleIds.length) {
+      res.status(400).json({ error: 'An itinerary cannot contain the same flight more than once.' });
+      return;
+    }
 
-    // Atomic seat decrement prevents two concurrent buyers from taking the last seat.
-    const flight = await FlightSchedule.findOneAndUpdate(
-      {
-        _id: parsed.data.flightScheduleId,
-        status: { $ne: 'CANCELLED' },
-        seatsAvailable: { $gte: seatCount },
-      },
-      { $inc: { seatsAvailable: -seatCount } },
-      { returnDocument: 'after' }
-    );
-
-    if (!flight) {
+    const scheduledFlights = await FlightSchedule.find({ _id: { $in: scheduleIds } }).lean();
+    const flightsById = new Map(scheduledFlights.map((flight) => [String(flight._id), flight]));
+    const itinerary = scheduleIds.map((id) => flightsById.get(id));
+    if (itinerary.some((flight) => !flight)) {
+      res.status(404).json({ error: 'One or more selected flights are no longer available.' });
+      return;
+    }
+    const legs = itinerary as NonNullable<(typeof itinerary)[number]>[];
+    const now = Date.now();
+    if (
+      legs.some(
+        (leg) =>
+          !['SCHEDULED', 'DELAYED'].includes(leg.status) ||
+          leg.departureUtc.getTime() <= now
+      )
+    ) {
+      res.status(409).json({ error: 'One or more selected flights are no longer open for booking.' });
+      return;
+    }
+    if (
+      legs.length === 2 &&
+      connectionLayoverMinutes(legs[0], legs[1]) === null
+    ) {
       res.status(409).json({
-        error: 'Not enough seats available on this flight. Please choose another flight.',
+        error: 'These flights do not form a valid connection. Please choose an itinerary with a legal transfer time.',
       });
       return;
     }
 
-    const baseFareINR = flight.baseFareINR * seatCount;
-    const taxINR = Math.round((baseFareINR * flight.gstRatePct) / 100);
-    const totalINR = baseFareINR + taxINR;
+    // Reserve every coupon atomically; release earlier seats if a later leg cannot be held.
+    const reservedIds: typeof legs[number]['_id'][] = [];
+    const reservedLegs = [];
+    for (const leg of legs) {
+      const reserved = await FlightSchedule.findOneAndUpdate(
+        {
+          _id: leg._id,
+          status: { $in: ['SCHEDULED', 'DELAYED'] },
+          departureUtc: { $gt: new Date() },
+          seatsAvailable: { $gte: seatCount },
+        },
+        { $inc: { seatsAvailable: -seatCount } },
+        { returnDocument: 'after' }
+      );
+      if (!reserved) {
+        await Promise.all(
+          reservedIds.map((id) => FlightSchedule.findByIdAndUpdate(id, { $inc: { seatsAvailable: seatCount } }))
+        );
+        res.status(409).json({
+          error: 'Not enough seats are available on every flight in this itinerary. Please choose another flight.',
+        });
+        return;
+      }
+      reservedIds.push(reserved._id);
+      reservedLegs.push(reserved);
+    }
 
-    const booking = await BookingOrder.create({
-      pnr: generatePnr(),
-      flightScheduleId: flight._id,
-      flightNumber: flight.flightNumber,
-      originIata: flight.originIata,
-      destinationIata: flight.destinationIata,
-      customerUserId: req.user!.userId,
-      customerEmail: parsed.data.customerEmail,
-      passengers: parsed.data.passengers.map((p) => ({
-        ...p,
-        dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : undefined,
-      })),
-      seatCount,
-      baseFareINR,
-      taxINR,
-      totalINR,
-      paymentStatus: 'PENDING',
-      ticketStatus: 'UNISSUED',
-      hotelBackupDisclosed: parsed.data.hotelBackupDisclosed ?? false,
-      hotelBackupName: parsed.data.hotelBackupName,
-      dataLabel: 'SIMULATED',
-    });
+    const baseFareINR = reservedLegs.reduce((sum, leg) => sum + leg.baseFareINR * seatCount, 0);
+    const taxINR = reservedLegs.reduce(
+      (sum, leg) => sum + Math.round((leg.baseFareINR * leg.gstRatePct) / 100) * seatCount,
+      0
+    );
+    const totalINR = baseFareINR + taxINR;
+    let booking;
+    try {
+      booking = await BookingOrder.create({
+        pnr: generatePnr(),
+        flightScheduleId: reservedLegs[0]._id,
+        flightScheduleIds: reservedLegs.map((leg) => leg._id),
+        segments: reservedLegs.map((leg) => ({
+          flightScheduleId: leg._id,
+          flightNumber: leg.flightNumber,
+          originIata: leg.originIata,
+          destinationIata: leg.destinationIata,
+          departureUtc: leg.departureUtc,
+          arrivalUtc: leg.arrivalUtc,
+        })),
+        flightNumber: reservedLegs.map((leg) => leg.flightNumber).join(' / '),
+        originIata: reservedLegs[0].originIata,
+        destinationIata: reservedLegs[reservedLegs.length - 1].destinationIata,
+        customerUserId: req.user!.userId,
+        customerEmail: parsed.data.customerEmail,
+        passengers: parsed.data.passengers.map((p) => ({
+          ...p,
+          dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : undefined,
+        })),
+        seatCount,
+        baseFareINR,
+        taxINR,
+        totalINR,
+        paymentStatus: 'PENDING',
+        ticketStatus: 'UNISSUED',
+        hotelBackupDisclosed: parsed.data.hotelBackupDisclosed ?? false,
+        hotelBackupName: parsed.data.hotelBackupName,
+        dataLabel: 'SIMULATED',
+      });
+    } catch (error) {
+      await Promise.all(
+        reservedIds.map((id) => FlightSchedule.findByIdAndUpdate(id, { $inc: { seatsAvailable: seatCount } }))
+      );
+      throw error;
+    }
 
     res.status(201).json(wrapWithDataLabel(booking, { dataLabel: 'SIMULATED', source: 'booking-orders' }));
   }
@@ -350,9 +444,14 @@ phase4Router.post(
     }
 
     // Restore seat inventory atomically.
-    await FlightSchedule.findByIdAndUpdate(booking.flightScheduleId, {
-      $inc: { seatsAvailable: booking.seatCount },
-    });
+    const scheduleIds = booking.flightScheduleIds?.length
+      ? booking.flightScheduleIds
+      : [booking.flightScheduleId];
+    await Promise.all(
+      scheduleIds.map((id) =>
+        FlightSchedule.findByIdAndUpdate(id, { $inc: { seatsAvailable: booking.seatCount } })
+      )
+    );
 
     if (booking.paymentStatus === 'CAPTURED') {
       const clock = await SimulationClock.findOne({ singletonKey: 'GLOBAL_CLOCK' }).lean();

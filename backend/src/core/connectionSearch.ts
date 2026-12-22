@@ -71,6 +71,30 @@ export interface BuiltConnection {
   legs: PricedLeg[];
 }
 
+type ConnectionLeg = Pick<
+  ScheduleLeg,
+  'originIata' | 'destinationIata' | 'departureUtc' | 'arrivalUtc'
+>;
+
+export function connectionLayoverMinutes(inbound: ConnectionLeg, outbound: ConnectionLeg): number | null {
+  if (inbound.destinationIata !== outbound.originIata) return null;
+
+  const layoverMs = asDate(outbound.departureUtc).getTime() - asDate(inbound.arrivalUtc).getTime();
+  const minimumMinutes = minimumConnectMinutes(
+    inbound.originIata,
+    inbound.destinationIata,
+    outbound.destinationIata
+  );
+  if (
+    !Number.isFinite(layoverMs) ||
+    layoverMs < minimumMinutes * 60_000 ||
+    layoverMs > MAX_CONNECT_MINUTES * 60_000
+  ) {
+    return null;
+  }
+  return Math.floor(layoverMs / 60_000);
+}
+
 function priceLeg(f: ScheduleLeg): PricedLeg {
   const taxINR = Math.round((f.baseFareINR * f.gstRatePct) / 100);
   return { ...f, taxINR, totalPriceWithTaxesINR: f.baseFareINR + taxINR };
@@ -104,14 +128,10 @@ export function buildConnections(
   for (const l1 of firstLegs) {
     for (const l2 of secondLegs) {
       if (String(l1._id) === String(l2._id)) continue;
-      if (l1.destinationIata !== l2.originIata) continue;
       if (l1.destinationIata === origin || l1.destinationIata === destination) continue;
 
-      const arrive = asDate(l1.arrivalUtc).getTime();
-      const depart = asDate(l2.departureUtc).getTime();
-      const gap = Math.round((depart - arrive) / 60_000);
-      const mct = minimumConnectMinutes(l1.originIata, l1.destinationIata, l2.destinationIata);
-      if (gap < mct || gap > MAX_CONNECT_MINUTES) continue;
+      const gap = connectionLayoverMinutes(l1, l2);
+      if (gap === null) continue;
 
       const p1 = priceLeg(l1);
       const p2 = priceLeg(l2);

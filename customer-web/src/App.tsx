@@ -32,6 +32,9 @@ import {
   HOTEL_OPTIONS,
   MEAL_OPTIONS,
   TRANSFER_OPTIONS,
+  formatAirportDay,
+  formatAirportTime,
+  formatDuration,
   type FareClass,
   type Lang,
   type PageKey,
@@ -54,6 +57,20 @@ interface FlightResult {
   baseFareINR: number;
   taxINR: number;
   totalPriceWithTaxesINR: number;
+}
+
+interface FlightOffer {
+  offerId: string;
+  kind: 'NONSTOP' | 'CONNECTING';
+  stops: number;
+  viaHub: string | null;
+  layoverMinutes: number;
+  elapsedMinutes: number;
+  seatsAvailable: number;
+  baseFareINR: number;
+  taxINR: number;
+  totalPriceWithTaxesINR: number;
+  legs: FlightResult[];
 }
 
 const JOURNEY_STEPS = [
@@ -93,6 +110,169 @@ function makeIdempotencyKey(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function dateOffsetFromToday(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function LiveRouteShortcuts({
+  routes,
+  online,
+  onSelect,
+}: {
+  routes: FlightResult[];
+  online: boolean;
+  onSelect: (origin: string, destination: string) => void;
+}) {
+  return (
+    <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      <span
+        className={online ? 'pill pill-success' : 'pill'}
+        style={{ fontSize: 11, whiteSpace: 'nowrap' }}
+      >
+        {online ? `${routes.length} live city pairs` : 'Schedule service offline'}
+      </span>
+      {online &&
+        routes.slice(0, 5).map((flight) => (
+          <button
+            key={`${flight.originIata}-${flight.destinationIata}`}
+            type="button"
+            className="pill pill-accent"
+            style={{ cursor: 'pointer' }}
+            onClick={() => onSelect(flight.originIata, flight.destinationIata)}
+          >
+            {flight.originIata} → {flight.destinationIata}
+          </button>
+        ))}
+      {online && routes.length > 5 && (
+        <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>+{routes.length - 5} more</span>
+      )}
+    </div>
+  );
+}
+
+function FlightOfferCard({
+  offer,
+  selected,
+  actionLabel,
+  onSelect,
+}: {
+  offer: FlightOffer;
+  selected: boolean;
+  actionLabel: string;
+  onSelect: () => void;
+}) {
+  const firstLeg = offer.legs[0];
+  const lastLeg = offer.legs[offer.legs.length - 1];
+  if (!firstLeg || !lastLeg) return null;
+  const stopAirport = offer.viaHub ? AIRPORTS.find((airport) => airport.iata === offer.viaHub) : undefined;
+  const stopLabel = stopAirport
+    ? `${stopAirport.city} · ${stopAirport.name} (${stopAirport.iata})`
+    : offer.viaHub;
+
+  return (
+    <article
+      className="surface-card"
+      style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 18,
+        alignItems: 'center',
+        borderColor: selected ? 'var(--accent)' : 'var(--border)',
+      }}
+    >
+      <div style={{ flex: '1 1 540px', minWidth: 0 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          <span className="pill pill-accent">{offer.stops === 0 ? 'NONSTOP' : `${offer.stops} STOP`}</span>
+          {stopAirport && (
+            <span className="pill pill-accent" title={stopAirport.name}>
+              Via {stopAirport.city} · {stopAirport.iata}
+            </span>
+          )}
+          <span className="pill">{formatDuration(offer.elapsedMinutes)} total journey</span>
+          <span className="pill pill-success">{offer.seatsAvailable} seats left</span>
+          {offer.stops > 0 && <span className="pill">One booking · {offer.legs.length} flights</span>}
+        </div>
+        <h2 style={{ fontSize: 24, margin: '0 0 12px' }}>{firstLeg.originIata} → {lastLeg.destinationIata}</h2>
+        <div style={{ display: 'grid', gap: 10 }}>
+          {offer.legs.map((leg, index) => (
+            <div key={leg._id} style={{ display: 'grid', gap: 8 }}>
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 12,
+                  background: 'var(--bg-page)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+                  <span className="pill pill-accent">{leg.flightNumber}</span>
+                  <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>{leg.aircraftModel}</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 26px minmax(0, 1fr)', alignItems: 'center', gap: 8 }}>
+                  <div>
+                    <strong style={{ display: 'block', fontSize: 21 }}>{formatAirportTime(leg.departureUtc, leg.originIata)}</strong>
+                    <span style={{ display: 'block', fontSize: 11, color: 'var(--ink-muted)' }}>
+                      {formatAirportDay(leg.departureUtc, leg.originIata)} · {leg.originIata}
+                    </span>
+                    <span style={{ display: 'block', fontSize: 12, color: 'var(--ink-secondary)' }}>
+                      {AIRPORTS.find((airport) => airport.iata === leg.originIata)?.city}
+                    </span>
+                  </div>
+                  <ArrowRight size={17} color="var(--accent)" aria-hidden="true" />
+                  <div style={{ textAlign: 'right' }}>
+                    <strong style={{ display: 'block', fontSize: 21 }}>{formatAirportTime(leg.arrivalUtc, leg.destinationIata)}</strong>
+                    <span style={{ display: 'block', fontSize: 11, color: 'var(--ink-muted)' }}>
+                      {formatAirportDay(leg.arrivalUtc, leg.destinationIata)} · {leg.destinationIata}
+                    </span>
+                    <span style={{ display: 'block', fontSize: 12, color: 'var(--ink-secondary)' }}>
+                      {AIRPORTS.find((airport) => airport.iata === leg.destinationIata)?.city}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              {index < offer.legs.length - 1 && (
+                <div
+                  style={{
+                    marginLeft: 18,
+                    padding: '10px 14px',
+                    borderLeft: '3px solid var(--accent)',
+                    borderRadius: '0 10px 10px 0',
+                    background: 'var(--accent-soft)',
+                  }}
+                >
+                  <strong style={{ display: 'block', fontSize: 13 }}>
+                    Change planes · {stopLabel}
+                  </strong>
+                  <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                    {formatDuration(offer.layoverMinutes)} layover · next flight departs {formatAirportTime(offer.legs[index + 1].departureUtc, offer.legs[index + 1].originIata)}
+                  </span>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{ flex: '0 1 205px', textAlign: 'right' }}>
+        <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--brand)' }}>
+          ₹{offer.totalPriceWithTaxesINR.toLocaleString('en-IN')}
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 10 }}>per passenger · taxes included</div>
+        <button
+          type="button"
+          className={selected ? 'btn-outline' : 'btn-primary'}
+          aria-pressed={selected}
+          onClick={onSelect}
+        >
+          {selected ? 'Selected' : actionLabel} <ArrowRight size={14} />
+        </button>
+      </div>
+    </article>
+  );
+}
+
 export default function App() {
   const [page, setPage] = useState<PageKey>('home');
   const [lang, setLang] = useState<Lang>('en');
@@ -107,20 +287,20 @@ export default function App() {
   // Search
   const [origin, setOrigin] = useState('DEL');
   const [destination, setDestination] = useState('DXB');
-  const [travelDate, setTravelDate] = useState(() => new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10));
-  const [returnDate, setReturnDate] = useState(() => new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
+  const [travelDate, setTravelDate] = useState(() => dateOffsetFromToday(7));
+  const [returnDate, setReturnDate] = useState(() => dateOffsetFromToday(14));
   const [tripType, setTripType] = useState<'ONE_WAY' | 'ROUND_TRIP'>('ONE_WAY');
   const [cabinClass, setCabinClass] = useState<FareClass>('ECONOMY');
-  const [flights, setFlights] = useState<FlightResult[]>([]);
-  const [returnFlights, setReturnFlights] = useState<FlightResult[]>([]);
+  const [flights, setFlights] = useState<FlightOffer[]>([]);
+  const [returnFlights, setReturnFlights] = useState<FlightOffer[]>([]);
   const [searched, setSearched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
 
   // Selected flight checkout builder
-  const [selectedFlight, setSelectedFlight] = useState<FlightResult | null>(null);
-  const [selectedReturnFlight, setSelectedReturnFlight] = useState<FlightResult | null>(null);
+  const [selectedFlight, setSelectedFlight] = useState<FlightOffer | null>(null);
+  const [selectedReturnFlight, setSelectedReturnFlight] = useState<FlightOffer | null>(null);
   const [passengerName, setPassengerName] = useState('');
   const [birthday, setBirthday] = useState('');
   const [meal, setMeal] = useState<string>(MEAL_OPTIONS[0]);
@@ -187,37 +367,93 @@ export default function App() {
   const matchingOperatingFlight = operatingFlights.find(
     (f) => f.originIata === origin.toUpperCase() && f.destinationIata === destination.toUpperCase()
   );
+  const liveRoutePairs = Array.from(
+    new Map(
+      operatingFlights
+        .filter((flight) => flight.seatsAvailable > 0 && new Date(flight.departureUtc).getTime() > Date.now())
+        .map((flight) => [`${flight.originIata}-${flight.destinationIata}`, flight])
+    ).values()
+  );
   const transfer = TRANSFER_OPTIONS.find((x) => x.id === transferId) ?? TRANSFER_OPTIONS[0];
   const hotel = HOTEL_OPTIONS.find((x) => x.id === hotelId) ?? HOTEL_OPTIONS[0];
   const isBirthdayMatch = Boolean(birthday && travelDate && birthday.slice(5, 10) === travelDate.slice(5, 10));
   const hotelSaving = hotel.publicPriceINR > hotel.ourPriceINR ? hotel.publicPriceINR - hotel.ourPriceINR : 0;
 
   async function runSearch(searchOrigin: string, searchDest: string) {
+    if (searchOrigin === searchDest) {
+      setErrorMsg('Choose two different airports for your journey.');
+      return;
+    }
     setBusy(true);
     setErrorMsg('');
     setNoticeMsg('');
     setSearched(true);
     setSelectedFlight(null);
     setSelectedReturnFlight(null);
+    setFlights([]);
+    setReturnFlights([]);
     setOrigin(searchOrigin);
     setDestination(searchDest);
     setPage('flights');
     try {
-      const outQs = new URLSearchParams({ origin: searchOrigin.trim().toUpperCase(), destination: searchDest.trim().toUpperCase() });
+      const outQs = new URLSearchParams({
+        origin: searchOrigin.trim().toUpperCase(),
+        destination: searchDest.trim().toUpperCase(),
+        date: travelDate,
+      });
       const outRes = await fetch(`${API_BASE}/public/flights/search?${outQs.toString()}`);
       if (!outRes.ok) throw new Error('Unable to reach flight schedule service.');
-      const outJson = await outRes.json();
-      setFlights(Array.isArray(outJson?.data?.flights) ? outJson.data.flights : []);
+      const outJson = (await outRes.json()) as { data?: { offers?: FlightOffer[]; flights?: FlightResult[] } };
+      setFlights(
+        Array.isArray(outJson?.data?.offers)
+          ? outJson.data.offers
+          : (outJson?.data?.flights ?? []).map((flight) => ({
+              offerId: flight._id,
+              kind: 'NONSTOP' as const,
+              stops: 0,
+              viaHub: null,
+              layoverMinutes: 0,
+              elapsedMinutes: Math.round(
+                (new Date(flight.arrivalUtc).getTime() - new Date(flight.departureUtc).getTime()) / 60_000
+              ),
+              seatsAvailable: flight.seatsAvailable,
+              baseFareINR: flight.baseFareINR,
+              taxINR: flight.taxINR,
+              totalPriceWithTaxesINR: flight.totalPriceWithTaxesINR,
+              legs: [flight],
+            }))
+      );
 
       if (tripType === 'ROUND_TRIP') {
-        if (returnDate < travelDate) {
-          setReturnDate(travelDate);
-        }
-        const retQs = new URLSearchParams({ origin: searchDest.trim().toUpperCase(), destination: searchOrigin.trim().toUpperCase() });
+        const effectiveReturnDate = returnDate < travelDate ? travelDate : returnDate;
+        if (effectiveReturnDate !== returnDate) setReturnDate(effectiveReturnDate);
+        const retQs = new URLSearchParams({
+          origin: searchDest.trim().toUpperCase(),
+          destination: searchOrigin.trim().toUpperCase(),
+          date: effectiveReturnDate,
+        });
         const retRes = await fetch(`${API_BASE}/public/flights/search?${retQs.toString()}`);
         if (!retRes.ok) throw new Error('Unable to check return flight schedule.');
-        const retJson = await retRes.json();
-        setReturnFlights(Array.isArray(retJson?.data?.flights) ? retJson.data.flights : []);
+        const retJson = (await retRes.json()) as { data?: { offers?: FlightOffer[]; flights?: FlightResult[] } };
+        setReturnFlights(
+          Array.isArray(retJson?.data?.offers)
+            ? retJson.data.offers
+            : (retJson?.data?.flights ?? []).map((flight) => ({
+                offerId: flight._id,
+                kind: 'NONSTOP' as const,
+                stops: 0,
+                viaHub: null,
+                layoverMinutes: 0,
+                elapsedMinutes: Math.round(
+                  (new Date(flight.arrivalUtc).getTime() - new Date(flight.departureUtc).getTime()) / 60_000
+                ),
+                seatsAvailable: flight.seatsAvailable,
+                baseFareINR: flight.baseFareINR,
+                taxINR: flight.taxINR,
+                totalPriceWithTaxesINR: flight.totalPriceWithTaxesINR,
+                legs: [flight],
+              }))
+        );
       } else {
         setReturnFlights([]);
       }
@@ -302,7 +538,7 @@ export default function App() {
           'Idempotency-Key': makeIdempotencyKey('book-out'),
         },
         body: JSON.stringify({
-          flightScheduleId: selectedFlight._id,
+          flightScheduleIds: selectedFlight.legs.map((leg) => leg._id),
           customerEmail: userEmail || 'passenger@bharatairlines.in',
           passengers: [{ fullName: paxName, specialAssistance: assistance }],
         }),
@@ -317,6 +553,7 @@ export default function App() {
           flightNumber: outJson.data.flightNumber,
           originIata: outJson.data.originIata,
           destinationIata: outJson.data.destinationIata,
+          segments: outJson.data.segments,
           cabinClass,
           passengerName: paxName,
           baseFareINR: outJson.data.baseFareINR,
@@ -342,7 +579,7 @@ export default function App() {
             'Idempotency-Key': makeIdempotencyKey('book-ret'),
           },
           body: JSON.stringify({
-            flightScheduleId: selectedReturnFlight._id,
+            flightScheduleIds: selectedReturnFlight.legs.map((leg) => leg._id),
             customerEmail: userEmail || 'passenger@bharatairlines.in',
             passengers: [{ fullName: paxName, specialAssistance: assistance }],
           }),
@@ -365,6 +602,7 @@ export default function App() {
           flightNumber: retJson.data.flightNumber,
           originIata: retJson.data.originIata,
           destinationIata: retJson.data.destinationIata,
+          segments: retJson.data.segments,
           cabinClass,
           passengerName: paxName,
           baseFareINR: retJson.data.baseFareINR,
@@ -710,7 +948,7 @@ export default function App() {
                   <span className={backendOnline ? 'pill pill-success' : 'pill'}>
                     <span style={{ width: 6, height: 6, borderRadius: '50%', background: backendOnline ? 'var(--success)' : 'var(--danger)' }} />
                     {backendOnline
-                      ? `${operatingFlights.length} active route${operatingFlights.length === 1 ? '' : 's'} synced live`
+                      ? `${liveRoutePairs.length} live city pair${liveRoutePairs.length === 1 ? '' : 's'} synced`
                       : 'Schedule service offline'}
                   </span>
                 </div>
@@ -789,24 +1027,11 @@ export default function App() {
                   </button>
                 </form>
 
-                {operatingFlights.length > 0 && (
-                  <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                      Available now:
-                    </span>
-                    {operatingFlights.map((f) => (
-                      <button
-                        key={f._id}
-                        type="button"
-                        className="pill pill-accent"
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => void runSearch(f.originIata, f.destinationIata)}
-                      >
-                        <Plane size={11} /> {f.originIata} → {f.destinationIata} · ₹{f.totalPriceWithTaxesINR.toLocaleString('en-IN')} ({f.seatsAvailable} left)
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <LiveRouteShortcuts
+                  routes={liveRoutePairs}
+                  online={backendOnline}
+                  onSelect={(routeOrigin, routeDestination) => void runSearch(routeOrigin, routeDestination)}
+                />
               </div>
             </div>
           </section>
@@ -969,6 +1194,23 @@ export default function App() {
           {page === 'flights' && (
             <div style={{ display: 'grid', gap: 20 }}>
               <section className="surface-card">
+                <div role="group" aria-label="Trip type" style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                  {(['ONE_WAY', 'ROUND_TRIP'] as const).map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      className={tripType === type ? 'btn-primary' : 'btn-outline'}
+                      onClick={() => {
+                        setTripType(type);
+                        setSelectedFlight(null);
+                        setSelectedReturnFlight(null);
+                        setSearched(false);
+                      }}
+                    >
+                      {type === 'ONE_WAY' ? 'One Way' : 'Round Trip'}
+                    </button>
+                  ))}
+                </div>
                 <form onSubmit={handleSearchSubmit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 12, alignItems: 'end' }}>
                   <div>
                     <label className="field-label">From</label>
@@ -1015,16 +1257,11 @@ export default function App() {
                   </button>
                 </form>
 
-                {operatingFlights.length > 0 && (
-                  <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase' }}>Live operated routes:</span>
-                    {operatingFlights.map((f) => (
-                      <button key={f._id} type="button" className="pill pill-accent" style={{ cursor: 'pointer' }} onClick={() => void runSearch(f.originIata, f.destinationIata)}>
-                        {f.originIata} → {f.destinationIata} ({f.seatsAvailable} seats left)
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <LiveRouteShortcuts
+                  routes={liveRoutePairs}
+                  online={backendOnline}
+                  onSelect={(routeOrigin, routeDestination) => void runSearch(routeOrigin, routeDestination)}
+                />
               </section>
 
               {/* Empty state: strictly honest, cannot book */}
@@ -1042,82 +1279,34 @@ export default function App() {
               {flights.length > 0 && !(selectedFlight && (tripType === 'ONE_WAY' || selectedReturnFlight)) && (
                 <section style={{ display: 'grid', gap: 14 }}>
                   <h3 style={{ fontSize: 22 }}>
-                    {tripType === 'ROUND_TRIP' ? 'Step 1 — Select Outbound Flight' : 'Available Flights'} ({origin} → {destination})
+                    {tripType === 'ROUND_TRIP' ? 'Step 1 — Select Outbound Itinerary' : 'Available Itineraries'} ({origin} → {destination})
                   </h3>
-                  {flights.map((f) => (
-                    <article
-                      key={f._id}
-                      className="surface-card"
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        flexWrap: 'wrap',
-                        gap: 16,
-                        alignItems: 'center',
-                        borderColor: selectedFlight?._id === f._id ? 'var(--accent)' : 'var(--border)',
-                      }}
-                    >
-                      <div>
-                        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                          <span className="pill pill-accent">{f.flightNumber}</span>
-                          <span className="pill">{f.aircraftModel}</span>
-                          <span className="pill pill-success">{f.seatsAvailable} seats left</span>
-                        </div>
-                        <h2 style={{ fontSize: 28 }}>{f.originIata} → {f.destinationIata}</h2>
-                        <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ink-secondary)' }}>
-                          Base ₹{f.baseFareINR.toLocaleString('en-IN')} + GST ₹{f.taxINR.toLocaleString('en-IN')} · {fareFamily.baggage}
-                        </p>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--brand)' }}>₹{f.totalPriceWithTaxesINR.toLocaleString('en-IN')}</div>
-                        <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 10 }}>Total incl. taxes</div>
-                        <button className={selectedFlight?._id === f._id ? 'btn-outline' : 'btn-primary'} onClick={() => setSelectedFlight(f)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          {selectedFlight?._id === f._id ? 'Selected' : 'Select Outbound'} <ArrowRight size={14} />
-                        </button>
-                      </div>
-                    </article>
+                  {flights.map((offer) => (
+                    <FlightOfferCard
+                      key={offer.offerId}
+                      offer={offer}
+                      selected={selectedFlight?.offerId === offer.offerId}
+                      actionLabel={tripType === 'ROUND_TRIP' ? 'Select Outbound' : 'Select Flight'}
+                      onSelect={() => setSelectedFlight(offer)}
+                    />
                   ))}
 
                   {tripType === 'ROUND_TRIP' && (
                     <>
-                      <h3 style={{ fontSize: 22, marginTop: 10 }}>Step 2 — Select Return Flight ({destination} → {origin})</h3>
+                      <h3 style={{ fontSize: 22, marginTop: 10 }}>Step 2 — Select Return Itinerary ({destination} → {origin})</h3>
                       {returnFlights.length === 0 ? (
                         <div className="surface-card" style={{ borderColor: 'var(--danger)', background: 'var(--danger-bg)', color: 'var(--danger)' }}>
                           No return flight currently operates on {destination} → {origin}. Switch to <strong>One Way</strong> to book only the outbound flight.
                         </div>
                       ) : (
-                        returnFlights.map((rf) => (
-                          <article
-                            key={rf._id}
-                            className="surface-card"
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              flexWrap: 'wrap',
-                              gap: 16,
-                              alignItems: 'center',
-                              borderColor: selectedReturnFlight?._id === rf._id ? 'var(--accent)' : 'var(--border)',
-                            }}
-                          >
-                            <div>
-                              <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                                <span className="pill pill-accent">{rf.flightNumber}</span>
-                                <span className="pill">{rf.aircraftModel}</span>
-                                <span className="pill pill-success">{rf.seatsAvailable} seats left</span>
-                              </div>
-                              <h2 style={{ fontSize: 28 }}>{rf.originIata} → {rf.destinationIata}</h2>
-                              <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ink-secondary)' }}>
-                                Base ₹{rf.baseFareINR.toLocaleString('en-IN')} + GST ₹{rf.taxINR.toLocaleString('en-IN')} · {fareFamily.baggage}
-                              </p>
-                            </div>
-                            <div style={{ textAlign: 'right' }}>
-                              <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--brand)' }}>₹{rf.totalPriceWithTaxesINR.toLocaleString('en-IN')}</div>
-                              <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 10 }}>Total incl. taxes</div>
-                              <button className="btn-primary" onClick={() => setSelectedReturnFlight(rf)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                                Select Return <ArrowRight size={14} />
-                              </button>
-                            </div>
-                          </article>
+                        returnFlights.map((offer) => (
+                          <FlightOfferCard
+                            key={offer.offerId}
+                            offer={offer}
+                            selected={selectedReturnFlight?.offerId === offer.offerId}
+                            actionLabel="Select Return"
+                            onSelect={() => setSelectedReturnFlight(offer)}
+                          />
                         ))
                       )}
                     </>
@@ -1129,7 +1318,7 @@ export default function App() {
               {selectedFlight && (tripType === 'ONE_WAY' || selectedReturnFlight) && (
                 <section className="surface-card" style={{ display: 'grid', gap: 20 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                    <h2 style={{ fontSize: 28 }}>Passenger Details &amp; Add-Ons · {selectedFlight.flightNumber}</h2>
+                    <h2 style={{ fontSize: 28 }}>Passenger Details &amp; Add-Ons · {selectedFlight.legs.map((leg) => leg.flightNumber).join(' / ')}</h2>
                     <button className="btn-outline" onClick={() => setSelectedFlight(null)}>Change Flight</button>
                   </div>
 
@@ -1192,11 +1381,11 @@ export default function App() {
                   <div style={{ padding: 20, borderRadius: 14, background: 'var(--bg-page)', border: '1px solid var(--border)' }}>
                     <h3 style={{ fontSize: 22, marginBottom: 10 }}>Fare Summary</h3>
                     <div style={{ fontSize: 14, display: 'grid', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Outbound ({selectedFlight.flightNumber}: {selectedFlight.originIata}→{selectedFlight.destinationIata})</span><span>₹{selectedFlight.baseFareINR.toLocaleString('en-IN')}</span></div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Outbound ({selectedFlight.legs.map((leg) => leg.flightNumber).join(' / ')})</span><span>₹{selectedFlight.baseFareINR.toLocaleString('en-IN')}</span></div>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Outbound Taxes &amp; GST</span><span>₹{selectedFlight.taxINR.toLocaleString('en-IN')}</span></div>
                       {tripType === 'ROUND_TRIP' && selectedReturnFlight && (
                         <>
-                          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Return ({selectedReturnFlight.flightNumber}: {selectedReturnFlight.originIata}→{selectedReturnFlight.destinationIata})</span><span>₹{selectedReturnFlight.baseFareINR.toLocaleString('en-IN')}</span></div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Return ({selectedReturnFlight.legs.map((leg) => leg.flightNumber).join(' / ')})</span><span>₹{selectedReturnFlight.baseFareINR.toLocaleString('en-IN')}</span></div>
                           <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Return Taxes &amp; GST</span><span>₹{selectedReturnFlight.taxINR.toLocaleString('en-IN')}</span></div>
                         </>
                       )}

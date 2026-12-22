@@ -45,6 +45,15 @@ export const FlightSchedule = mongoose.model<IFlightSchedule>('FlightSchedule', 
 export interface IBookingOrder extends Document {
   pnr: string;
   flightScheduleId: mongoose.Types.ObjectId;
+  flightScheduleIds?: mongoose.Types.ObjectId[];
+  segments?: Array<{
+    flightScheduleId: mongoose.Types.ObjectId;
+    flightNumber: string;
+    originIata: string;
+    destinationIata: string;
+    departureUtc: Date;
+    arrivalUtc: Date;
+  }>;
   flightNumber: string;
   originIata: string;
   destinationIata: string;
@@ -74,6 +83,17 @@ const BookingOrderSchema = new Schema<IBookingOrder>(
   {
     pnr: { type: String, required: true, unique: true, uppercase: true, trim: true },
     flightScheduleId: { type: Schema.Types.ObjectId, ref: 'FlightSchedule', required: true, index: true },
+    flightScheduleIds: [{ type: Schema.Types.ObjectId, ref: 'FlightSchedule' }],
+    segments: [
+      {
+        flightScheduleId: { type: Schema.Types.ObjectId, ref: 'FlightSchedule', required: true },
+        flightNumber: { type: String, required: true },
+        originIata: { type: String, required: true },
+        destinationIata: { type: String, required: true },
+        departureUtc: { type: Date, required: true },
+        arrivalUtc: { type: Date, required: true },
+      },
+    ],
     flightNumber: { type: String, required: true },
     originIata: { type: String, required: true },
     destinationIata: { type: String, required: true },

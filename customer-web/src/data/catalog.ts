@@ -41,8 +41,8 @@ export function formatDuration(minutes: number): string {
 }
 
 export const AIRPORTS = [
-  { iata: 'DEL', city: 'New Delhi', name: 'Indira Gandhi International' },
-  { iata: 'BOM', city: 'Mumbai', name: 'Chhatrapati Shivaji Maharaj International' },
+  { iata: 'DEL', city: 'New Delhi', name: 'Indira Gandhi International Airport' },
+  { iata: 'BOM', city: 'Mumbai', name: 'Chhatrapati Shivaji Maharaj International Airport' },
   { iata: 'BLR', city: 'Bengaluru', name: 'Kempegowda International' },
   { iata: 'HYD', city: 'Hyderabad', name: 'Rajiv Gandhi International' },
   { iata: 'AMD', city: 'Ahmedabad', name: 'Sardar Vallabhbhai Patel International' },
