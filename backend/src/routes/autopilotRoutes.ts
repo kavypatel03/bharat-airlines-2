@@ -39,8 +39,16 @@ autopilotRouter.patch('/autopilot/toggle', requireAuth, requireRoles('MD'), asyn
 });
 
 autopilotRouter.post('/autopilot/run-cycle', requireAuth, requireRoles('MD'), async (_req, res) => {
-  const result = await runAutonomousCycle();
-  res.json(wrapWithDataLabel(result, { dataLabel: 'SIMULATED', source: 'autonomous-ai-engine' }));
+  const [result, tick] = await Promise.all([
+    runAutonomousCycle(),
+    runTick({ advanceSimHours: 0.5 }),
+  ]);
+  res.json(
+    wrapWithDataLabel(
+      { ...result, tickId: tick.tickId, agentsRun: tick.agentsRun },
+      { dataLabel: 'SIMULATED', source: 'autonomous-ai-engine' }
+    )
+  );
 });
 
 autopilotRouter.get('/inbox', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (_req, res) => {

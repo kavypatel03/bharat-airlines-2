@@ -10,6 +10,7 @@ import { SimulationClock } from '../models/SimulationClock';
 import { AgentActivityLog, AgentControl } from '../models/AgentActivityLog';
 import { BookingOrder, FlightSchedule } from '../models/Commercial';
 import { AircraftTail } from '../models/Airworthiness';
+import { CrewMember, HiringJob } from '../models/CrewDuty';
 
 const app = createApp();
 let mdToken = '';
@@ -178,5 +179,49 @@ describe('Bharat Airlines 2.0 — Step 2 Tick & Agents Engine', () => {
     const listRes = await request(app).get('/api/v1/agents').set('Authorization', `Bearer ${mdToken}`);
     expect(listRes.status).toBe(200);
     expect(listRes.body.data.length).toBe(7);
+  });
+
+  it('crewAgent actively fills open hiring jobs, hires missing crew, and clears waitingForCrew on flights', async () => {
+    await CrewMember.deleteMany({});
+    await HiringJob.deleteMany({});
+    await FlightSchedule.deleteMany({});
+
+    await HiringJob.create({
+      jobCode: 'HIRE-TEST-A350-CAP',
+      aircraftModel: 'A350-900',
+      baseAirportIata: 'DEL',
+      role: 'CAPTAIN',
+      headcountNeeded: 2,
+      status: 'OPEN',
+      reason: 'Need rated captains',
+    });
+
+    await FlightSchedule.create({
+      flightNumber: 'BH501',
+      originIata: 'DEL',
+      destinationIata: 'SIN',
+      departureUtc: new Date('2027-01-20T06:00:00.000Z'),
+      arrivalUtc: new Date('2027-01-20T11:30:00.000Z'),
+      aircraftRegistration: 'VT-BHB',
+      aircraftModel: 'A350-900',
+      seatsTotal: 300,
+      seatsAvailable: 300,
+      baseFareINR: 18500,
+      status: 'SCHEDULED',
+      waitingForCrew: true,
+    });
+
+    const tick = await runTick({ advanceSimHours: 1 });
+    expect(tick.errors.length).toBe(0);
+
+    const job = await HiringJob.findOne({ jobCode: 'HIRE-TEST-A350-CAP' }).lean();
+    expect(job?.status).toBe('FILLED');
+
+    // CrewAgent hired Captain (2 from job) + First Officer (1) + Cabin Crew (1)
+    expect(await CrewMember.countDocuments({ baseAirportIata: 'DEL', ratedModels: 'A350-900' })).toBeGreaterThanOrEqual(3);
+
+    // WAIT CREW is now cleared!
+    const flight = await FlightSchedule.findOne({ flightNumber: 'BH501' }).lean();
+    expect(flight?.waitingForCrew).toBe(false);
   });
 });
