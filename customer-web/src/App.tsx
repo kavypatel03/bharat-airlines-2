@@ -20,6 +20,7 @@ import { FareCalendarPicker } from './components/FareCalendarPicker';
 import { CustomerToolsSection } from './components/CustomerTools';
 import { FeaturedDestinations } from './components/FeaturedDestinations';
 import { AviationCompassHUD } from './components/AviationCompassHUD';
+import { BrandSplashLoader } from './components/BrandSplashLoader';
 
 const FlightExperienceModal = lazy(() =>
   import('./components/FlightExperienceModal').then((m) => ({ default: m.FlightExperienceModal }))
@@ -713,7 +714,8 @@ export default function App() {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Hairline Champagne Scroll Progress Bar (CZARD-inspired polish) */}
+      <BrandSplashLoader />
+      {/* Hairline Champagne Scroll Progress Bar */}
       {!reduceMotion && (
         <motion.div
           style={{
@@ -722,7 +724,7 @@ export default function App() {
             left: 0,
             right: 0,
             height: 2.5,
-            background: 'linear-gradient(90deg, #2C1233 0%, #9E7C3B 60%, #D9BC75 100%)',
+            background: 'linear-gradient(90deg, #0A2E2A 0%, #14493F 45%, #C8A96A 100%)',
             transformOrigin: '0% 50%',
             scaleX: smoothScroll,
             zIndex: 80,
