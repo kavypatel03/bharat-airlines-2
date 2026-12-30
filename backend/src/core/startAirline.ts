@@ -44,27 +44,36 @@ export async function startAirlineDayOne(actor: {
   const steps: StartAirlineStep[] = [];
   const now = new Date();
 
-  // Ensure clock exists and switch simulation to FAST_FORWARD (60x)
-  const clock = await SimulationClock.findOneAndUpdate(
-    { singletonKey: 'GLOBAL_CLOCK' },
-    {
-      $setOnInsert: {
-        singletonKey: 'GLOBAL_CLOCK',
-        simTime: new Date('2027-01-01T00:00:00.000Z'),
-        notes: 'Initial Day-1 airline launch epoch.',
+  // 1. Check Clock, Trial Balance, Existing Loan & Inbox in ONE parallel batch
+  const [clock, tb, existingLoan, existingInboxDocs] = await Promise.all([
+    SimulationClock.findOneAndUpdate(
+      { singletonKey: 'GLOBAL_CLOCK' },
+      {
+        $setOnInsert: {
+          singletonKey: 'GLOBAL_CLOCK',
+          simTime: new Date('2027-01-01T00:00:00.000Z'),
+          notes: 'Initial Day-1 airline launch epoch.',
+        },
+        $set: {
+          mode: 'FAST_FORWARD',
+          speedMultiplier: 60,
+          lastUpdatedWallTime: now,
+        },
       },
-      $set: {
-        mode: 'FAST_FORWARD',
-        speedMultiplier: 60,
-        lastUpdatedWallTime: now,
-      },
-    },
-    { upsert: true, returnDocument: 'after' }
-  );
+      { upsert: true, returnDocument: 'after' }
+    ),
+    computeTrialBalance(),
+    Loan.findOne({ loanCode: 'LN-DAY1-01' }).lean(),
+    DecisionInboxItem.find({
+      inboxCode: { $in: ['INB-DAY1-A350', 'INB-DAY1-B787', 'INB-DAY1-RT-DXB', 'INB-DAY1-RT-SIN'] },
+    })
+      .select('inboxCode')
+      .lean(),
+  ]);
   const simDate = new Date(clock.simTime);
+  const existingInboxCodes = new Set(existingInboxDocs.map((d) => d.inboxCode));
 
-  // 1. CFO Agent — Ensure founder equity baseline & check treasury
-  const tb = await computeTrialBalance();
+  // CFO Agent — Ensure founder equity baseline & check treasury
   if (tb.highlights.cashReceivedBalanceINR <= 0 && tb.entryCount === 0) {
     await postJournalEntry({
       simDate,
@@ -99,7 +108,6 @@ export async function startAirlineDayOne(actor: {
   }
 
   // 2. Finance & Bank Agent — File initial Day-1 working capital loan application
-  const existingLoan = await Loan.findOne({ loanCode: 'LN-DAY1-01' }).lean();
   if (!existingLoan) {
     const decision = await scoreLoanApplication({
       amountINR: 15_000_000,
@@ -190,10 +198,9 @@ export async function startAirlineDayOne(actor: {
     },
   ];
 
-  let fleetQueued = 0;
-  for (const prop of fleetProposals) {
-    const exists = await DecisionInboxItem.exists({ inboxCode: prop.inboxCode });
-    if (!exists) {
+  const fleetResults = await Promise.all(
+    fleetProposals.map(async (prop) => {
+      if (existingInboxCodes.has(prop.inboxCode)) return false;
       const routed = await routeActionByPolicy({
         ...prop,
         department: 'FLEET',
@@ -202,9 +209,10 @@ export async function startAirlineDayOne(actor: {
         expectedCaseINR: 92_000_000,
         worstCaseINR: -35_000_000,
       });
-      if (routed.queuedInbox) fleetQueued += 1;
-    }
-  }
+      return routed.queuedInbox;
+    })
+  );
+  const fleetQueued = fleetResults.filter(Boolean).length;
   steps.push({
     agent: 'Fleet Acquisition Agent',
     department: 'FLEET',
@@ -239,10 +247,9 @@ export async function startAirlineDayOne(actor: {
       baseFareINR: 18500,
     },
   ];
-  let routesQueued = 0;
-  for (const r of routeProposals) {
-    const exists = await DecisionInboxItem.exists({ inboxCode: r.inboxCode });
-    if (!exists) {
+  const routeResults = await Promise.all(
+    routeProposals.map(async (r) => {
+      if (existingInboxCodes.has(r.inboxCode)) return false;
       const routed = await routeActionByPolicy({
         category: 'NEW_INTL_ROUTE_OR_HUB',
         inboxCode: r.inboxCode,
@@ -257,9 +264,10 @@ export async function startAirlineDayOne(actor: {
         expectedCaseINR: 26_000_000,
         worstCaseINR: 8_000_000,
       });
-      if (routed.queuedInbox) routesQueued += 1;
-    }
-  }
+      return routed.queuedInbox;
+    })
+  );
+  const routesQueued = routeResults.filter(Boolean).length;
   steps.push({
     agent: 'Network & Route Planning Agent',
     department: 'ROUTES',
@@ -278,39 +286,49 @@ export async function startAirlineDayOne(actor: {
     { jobCode: 'HIRE-DAY1-CC-DEL', model: 'A350-900', base: 'DEL', role: 'CABIN_CREW' as const, count: 16 },
     { jobCode: 'HIRE-DAY1-CAP-B787', model: 'B787-9', base: 'BOM', role: 'CAPTAIN' as const, count: 4 },
   ];
-  for (const h of hiringDefs) {
-    await HiringJob.updateOne(
-      { jobCode: h.jobCode },
+  await Promise.all([
+    ...hiringDefs.map((h) =>
+      HiringJob.updateOne(
+        { jobCode: h.jobCode },
+        {
+          $setOnInsert: {
+            jobCode: h.jobCode,
+            aircraftModel: h.model,
+            baseAirportIata: h.base,
+            role: h.role,
+            headcountNeeded: h.count,
+            status: 'OPEN',
+            reason: 'Day-1 airline startup crew recruitment.',
+          },
+        },
+        { upsert: true }
+      )
+    ),
+    TrainingPlan.updateOne(
+      { planCode: 'TRN-DAY1-DEL-A350' },
       {
         $setOnInsert: {
-          jobCode: h.jobCode,
-          aircraftModel: h.model,
-          baseAirportIata: h.base,
-          role: h.role,
-          headcountNeeded: h.count,
-          status: 'OPEN',
-          reason: 'Day-1 airline startup crew recruitment.',
+          planCode: 'TRN-DAY1-DEL-A350',
+          aircraftModel: 'A350-900',
+          baseAirportIata: 'DEL',
+          rolesNeeded: ['CAPTAIN', 'FIRST_OFFICER', 'CABIN_CREW'],
+          estimatedDays: 20,
+          earliestReadyDate: new Date(simDate.getTime() + 20 * 86_400_000),
+          status: 'PLANNED',
+          reason: 'Day-1 type-rating and cabin safety onboarding plan.',
         },
       },
       { upsert: true }
-    );
-  }
-  await TrainingPlan.updateOne(
-    { planCode: 'TRN-DAY1-DEL-A350' },
-    {
-      $setOnInsert: {
-        planCode: 'TRN-DAY1-DEL-A350',
-        aircraftModel: 'A350-900',
-        baseAirportIata: 'DEL',
-        rolesNeeded: ['CAPTAIN', 'FIRST_OFFICER', 'CABIN_CREW'],
-        estimatedDays: 20,
-        earliestReadyDate: new Date(simDate.getTime() + 20 * 86_400_000),
-        status: 'PLANNED',
-        reason: 'Day-1 type-rating and cabin safety onboarding plan.',
+    ),
+    AutopilotState.findOneAndUpdate(
+      { singletonKey: 'AUTOPILOT' },
+      {
+        $setOnInsert: { singletonKey: 'AUTOPILOT', cycleCount: 0, totalMlBookings: 0, recentAgentLogs: [] },
+        $set: { enabled: true, lastCycleAt: now },
       },
-    },
-    { upsert: true }
-  );
+      { upsert: true, returnDocument: 'after' }
+    ),
+  ]);
   steps.push({
     agent: 'HR & Crew Hiring Agent',
     department: 'CREW',
@@ -319,16 +337,7 @@ export async function startAirlineDayOne(actor: {
     detail: 'Opened 4 Day-1 hiring jobs (Captains, First Officers, Cabin Crew) at DEL & BOM + 20-day onboarding plan.',
   });
 
-  // 6. Enable 24/7 Autopilot & trigger first live catch-up tick for all 7 agents
-  await AutopilotState.findOneAndUpdate(
-    { singletonKey: 'AUTOPILOT' },
-    {
-      $setOnInsert: { singletonKey: 'AUTOPILOT', cycleCount: 0, totalMlBookings: 0, recentAgentLogs: [] },
-      $set: { enabled: true, lastCycleAt: now },
-    },
-    { upsert: true, returnDocument: 'after' }
-  );
-
+  // 6. Run first live catch-up tick + notify MD in parallel
   const tick = await runTick({ advanceSimHours: 1 });
   steps.push({
     agent: '24/7 Autonomous Operations Engine',
@@ -338,27 +347,28 @@ export async function startAirlineDayOne(actor: {
     detail: `Tick ${tick.tickId} ran ${tick.agentsRun.length} agents (${tick.agentsRun.join(', ')}). Clock set to FAST_FORWARD (60x).`,
   });
 
-  await pushMdUpdate({
-    source: 'Day-1 Launch Orchestrator',
-    severity: 'INFO',
-    title: 'Airline Day-1 Startup Launched',
-    message: `All departments started by ${actor.fullName}. Check Decision Inbox for aircraft & route approvals, and Loans & EMIs to review LN-DAY1-01.`,
-    dataLabel: 'MANUAL',
-  });
-
-  await recordAuditEvent({
-    actorUserId: actor.userId,
-    actorRole: actor.role,
-    actorName: actor.fullName,
-    module: 'AIRLINE_LAUNCH',
-    action: 'DAY1_START_AIRLINE',
-    entityType: 'AutopilotState',
-    entityId: 'AUTOPILOT',
-    reason: 'MD clicked Start Airline on Day 1 — launched all specialist AI departments.',
-    outcome: 'SUCCESS',
-    dataLabel: 'MANUAL',
-    simDate,
-  });
+  await Promise.all([
+    pushMdUpdate({
+      source: 'Day-1 Launch Orchestrator',
+      severity: 'INFO',
+      title: 'Airline Day-1 Startup Launched',
+      message: `All departments started by ${actor.fullName}. Check Decision Inbox for aircraft & route approvals, and Loans & EMIs to review LN-DAY1-01.`,
+      dataLabel: 'MANUAL',
+    }),
+    recordAuditEvent({
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      actorName: actor.fullName,
+      module: 'AIRLINE_LAUNCH',
+      action: 'DAY1_START_AIRLINE',
+      entityType: 'AutopilotState',
+      entityId: 'AUTOPILOT',
+      reason: 'MD clicked Start Airline on Day 1 — launched all specialist AI departments.',
+      outcome: 'SUCCESS',
+      dataLabel: 'MANUAL',
+      simDate,
+    }),
+  ]);
 
   return {
     startedAt: now.toISOString(),

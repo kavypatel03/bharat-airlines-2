@@ -692,21 +692,27 @@ export default function App() {
             )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <button
-              className="btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'linear-gradient(180deg, #DFC285 0%, #C8A96A 100%)',
-                borderColor: '#C8A96A',
-                color: '#0A1E1B',
-              }}
-              disabled={startingAirline}
-              onClick={() => void handleStartAirlineDayOne()}
-            >
-              <Plane size={12} /> {startingAirline ? 'Launching...' : 'Start Airline'}
-            </button>
+            {!occ?.autopilotEnabled ? (
+              <button
+                className="btn-primary"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  background: 'linear-gradient(180deg, #DFC285 0%, #C8A96A 100%)',
+                  borderColor: '#C8A96A',
+                  color: '#0A1E1B',
+                }}
+                disabled={startingAirline}
+                onClick={() => void handleStartAirlineDayOne()}
+              >
+                <Plane size={12} /> {startingAirline ? 'Launching...' : 'Start Airline'}
+              </button>
+            ) : (
+              <span className="badge" style={{ color: 'var(--success)', borderColor: 'rgba(34,197,94,0.35)', background: 'var(--success-soft)' }}>
+                <span className="status-dot" /> Airline Active
+              </span>
+            )}
             <button className="btn-outline" onClick={() => void advanceClock('DAY')}>+1D</button>
             <button className="btn-outline" onClick={() => void advanceClock('WEEK')}>+1W</button>
             <button className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }} onClick={() => void runAutopilotCycle()}>
