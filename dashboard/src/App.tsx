@@ -152,10 +152,27 @@ export default function App() {
   const [email, setEmail] = useState('md@bharatairlines.in');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
-  const [tab, setTab] = useState<TabKey>('overview');
+  const [tab, setTab] = useState<TabKey>(() => {
+    const saved = localStorage.getItem('ba2_occ_tab') as TabKey | null;
+    return saved || 'overview';
+  });
   const [payload, setPayload] = useState<Envelope<unknown> | null>(null);
-  const [occ, setOcc] = useState<OccSnapshot | null>(null);
-  const [simClock, setSimClock] = useState<{ simTime: string; realWallTime: string; mode: string } | null>(null);
+  const [occ, setOcc] = useState<OccSnapshot | null>(() => {
+    try {
+      const raw = localStorage.getItem('ba2_occ_snapshot');
+      return raw ? (JSON.parse(raw) as OccSnapshot) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [simClock, setSimClock] = useState<{ simTime: string; realWallTime: string; mode: string } | null>(() => {
+    try {
+      const raw = localStorage.getItem('ba2_occ_simclock');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
   const [statusMsg, setStatusMsg] = useState('');
   const [lastWorkflowRun, setLastWorkflowRun] = useState<{
     runId: string;
@@ -209,13 +226,13 @@ export default function App() {
     return json as T;
   }
 
-  async function refreshOccSnapshot() {
+  async function refreshOccSnapshot(attempt = 0) {
     if (!token) return;
     try {
       const snap = await apiFetch<
         Envelope<OccSnapshot & { simClock: { simTime: string; realWallTime: string; mode: string } }>
       >('/occ/snapshot');
-      setOcc({
+      const nextOcc: OccSnapshot = {
         flights: snap.data.flights,
         pendingInboxCount: snap.data.pendingInboxCount,
         mlBookings: snap.data.mlBookings,
@@ -225,15 +242,31 @@ export default function App() {
         gatePassed: snap.data.gatePassed,
         gateBlockers: snap.data.gateBlockers,
         recentLogs: snap.data.recentLogs,
-      });
+      };
+      setOcc(nextOcc);
       setSimClock(snap.data.simClock);
-    } catch {
-      // Keep UI responsive if snapshot request hiccups
+      try {
+        localStorage.setItem('ba2_occ_snapshot', JSON.stringify(nextOcc));
+        localStorage.setItem('ba2_occ_simclock', JSON.stringify(snap.data.simClock));
+      } catch {
+        // Ignore storage quota errors
+      }
+    } catch (err) {
+      if (attempt < 1) {
+        setTimeout(() => void refreshOccSnapshot(attempt + 1), 1500);
+        return;
+      }
+      setStatusMsg(`Unable to sync live OCC snapshot: ${(err as Error).message}`);
     }
   }
 
   async function loadTab(nextTab: TabKey) {
     setTab(nextTab);
+    try {
+      localStorage.setItem('ba2_occ_tab', nextTab);
+    } catch {
+      // Ignore storage errors
+    }
     setStatusMsg('');
     if (!token) return;
     const pathMap: Record<TabKey, string> = {
@@ -416,7 +449,10 @@ export default function App() {
       setStartupSteps([]);
       setLastWorkflowRun(null);
       setSelectedAircraftDetail(null);
+      setOcc(null);
       tabCacheRef.current.clear();
+      localStorage.removeItem('ba2_occ_snapshot');
+      localStorage.removeItem('ba2_occ_simclock');
       setShowResetModal(false);
       setResetConfirmText('');
       setResetPassword('');
@@ -487,8 +523,12 @@ export default function App() {
 
   function logout() {
     localStorage.removeItem('ba2_md_token');
+    localStorage.removeItem('ba2_occ_snapshot');
+    localStorage.removeItem('ba2_occ_simclock');
+    localStorage.removeItem('ba2_occ_tab');
     setToken('');
     setPayload(null);
+    setOcc(null);
   }
 
   if (!token) {
@@ -700,7 +740,9 @@ export default function App() {
             )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            {!occ?.autopilotEnabled ? (
+            {!occ ? (
+              <span className="badge mono" style={{ color: 'var(--text-muted)' }}>Syncing…</span>
+            ) : !occ.autopilotEnabled ? (
               <button
                 className="btn-primary"
                 style={{
@@ -801,8 +843,8 @@ export default function App() {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
                 <KpiMetricCard
                   label="ACTIVE FLIGHTS"
-                  value={String(occ?.flights.length ?? 0)}
-                  sub="Live rotations tracked"
+                  value={occ ? String(occ.flights.length) : '—'}
+                  sub={occ ? 'Live rotations tracked' : 'Syncing live DB…'}
                   color="#2BB3A3"
                   icon={<Plane size={15} />}
                   sparkValues={flightTrend}
@@ -810,8 +852,8 @@ export default function App() {
                 />
                 <KpiMetricCard
                   label="ML TICKETS BOOKED"
-                  value={String(occ?.mlBookings ?? 0)}
-                  sub="7 agents operational"
+                  value={occ ? String(occ.mlBookings) : '—'}
+                  sub={occ ? '7 agents operational' : 'Syncing live DB…'}
                   color="#22C55E"
                   icon={<Bot size={15} />}
                   sparkValues={mlTrend}
@@ -819,8 +861,8 @@ export default function App() {
                 />
                 <KpiMetricCard
                   label="CASH (DOUBLE-ENTRY)"
-                  value={`₹${(occ?.cashINR ?? 0).toLocaleString('en-IN')}`}
-                  sub={`Trial balance: ${occ?.balanced ? 'Balanced' : 'Check'}`}
+                  value={occ ? `₹${occ.cashINR.toLocaleString('en-IN')}` : '—'}
+                  sub={occ ? `Trial balance: ${occ.balanced ? 'Balanced' : 'Check'}` : 'Syncing live DB…'}
                   color="#22C55E"
                   icon={<IndianRupee size={15} />}
                   sparkValues={cashTrend}
@@ -828,8 +870,8 @@ export default function App() {
                 />
                 <KpiMetricCard
                   label="AOC LAUNCH GATE"
-                  value={occ?.gatePassed ? 'OPEN' : `BLOCKED (${occ?.gateBlockers ?? 8})`}
-                  sub={gateOpen ? 'All 8 items cleared' : 'Action required'}
+                  value={occ ? (occ.gatePassed ? 'OPEN' : `BLOCKED (${occ.gateBlockers})`) : '—'}
+                  sub={occ ? (gateOpen ? 'All 8 items cleared' : 'Action required') : 'Syncing live DB…'}
                   color={occ?.gatePassed ? '#22C55E' : '#EF4444'}
                   icon={<ShieldCheck size={15} />}
                   sparkValues={gateTrend}
@@ -837,8 +879,8 @@ export default function App() {
                 />
                 <KpiMetricCard
                   label="PENDING MD INBOX"
-                  value={String(occ?.pendingInboxCount ?? 0)}
-                  sub={inboxCount === 0 ? 'Queue clear' : 'Awaiting approval'}
+                  value={occ ? String(occ.pendingInboxCount) : '—'}
+                  sub={occ ? (inboxCount === 0 ? 'Queue clear' : 'Awaiting approval') : 'Syncing live DB…'}
                   color="#C8A96A"
                   icon={<AlertTriangle size={15} />}
                   sparkValues={inboxTrend}
