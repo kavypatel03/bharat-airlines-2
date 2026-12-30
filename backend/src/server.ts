@@ -47,6 +47,16 @@ export function createApp() {
     next();
   });
 
+  app.use((_req, _res, next) => {
+    if (env.isTest) {
+      next();
+      return;
+    }
+    ensureInitialized()
+      .then(() => next())
+      .catch((err) => next(err));
+  });
+
   app.get('/', (_req, res) => {
     res.json({
       service: 'Bharat Airlines 2.0 API',
@@ -75,24 +85,40 @@ export function createApp() {
   return app;
 }
 
+let initPromise: Promise<void> | null = null;
+
+function ensureInitialized(): Promise<void> {
+  if (!initPromise) {
+    initPromise = (async () => {
+      if (env.productionConfigErrors.length > 0) {
+        throw new Error(`Production backend configuration is incomplete: ${env.productionConfigErrors.join(', ')}`);
+      }
+      await connectDatabase();
+      await seedFoundationData();
+      await seedPhase2Data();
+      await seedPhase3Data();
+      await seedPhase4Data();
+      await seedPhase5and6Data();
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
 const app = createApp();
 
 async function bootstrap() {
-  if (env.productionConfigErrors.length > 0) {
-    throw new Error(`Production backend configuration is incomplete: ${env.productionConfigErrors.join(', ')}`);
+  await ensureInitialized();
+  if (!process.env.VERCEL) {
+    app.listen(env.port, () => {
+      logger.info(`Bharat Airlines 2.0 Backend listening on http://localhost:${env.port}`);
+    });
   }
-  await connectDatabase();
-  await seedFoundationData();
-  await seedPhase2Data();
-  await seedPhase3Data();
-  await seedPhase4Data();
-  await seedPhase5and6Data();
-  app.listen(env.port, () => {
-    logger.info(`Bharat Airlines 2.0 Backend listening on http://localhost:${env.port}`);
-  });
 }
 
-if (!env.isTest) {
+if (!env.isTest && !process.env.VERCEL) {
   bootstrap().catch((err) => {
     logger.error({ err }, 'Failed to start Bharat Airlines 2.0 Backend');
     process.exit(1);
