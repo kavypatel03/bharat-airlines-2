@@ -7,6 +7,8 @@ type TabKey =
   | 'inbox'
   | 'workflows'
   | 'agents'
+  | 'fleet'
+  | 'livemap'
   | 'autopilot'
   | 'flights'
   | 'readiness'

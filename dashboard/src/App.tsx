@@ -23,6 +23,9 @@ import { ModuleView, type ReadinessApprovePayload } from './components/ModuleVie
 import { VoiceBoardroomModal } from './components/VoiceBoardroomModal';
 import { OccGanttTimeline } from './components/OccGanttTimeline';
 import { RouteNetworkMap } from './components/RouteNetworkMap';
+import { FleetBoard, type FleetAircraftCard } from './components/FleetBoard';
+import { AircraftDetail } from './components/AircraftDetail';
+import { LiveMap, type LiveFlightItem } from './components/LiveMap';
 import { apiUrl } from './api';
 import {
   AiGovernanceTestPanel,
@@ -38,6 +41,8 @@ type TabKey =
   | 'inbox'
   | 'workflows'
   | 'agents'
+  | 'fleet'
+  | 'livemap'
   | 'autopilot'
   | 'flights'
   | 'readiness'
@@ -91,6 +96,8 @@ const NAV_GROUPS: Array<{
     items: [
       { key: 'overview', label: 'OCC Overview', icon: <ShieldCheck size={14} /> },
       { key: 'flights', label: 'Flight Watch & Publish', icon: <Plane size={14} /> },
+      { key: 'fleet', label: 'Fleet Board', icon: <Plane size={14} /> },
+      { key: 'livemap', label: 'Live Map', icon: <Globe2 size={14} /> },
       { key: 'stations', label: 'Stations & Slots', icon: <Building2 size={14} /> },
       { key: 'traffic', label: 'Traffic Rights', icon: <Globe2 size={14} /> },
     ],
@@ -143,6 +150,7 @@ export default function App() {
     overallStatus: string;
     steps: Array<{ name: string; agent: string; status: string; message: string }>;
   } | null>(null);
+  const [selectedAircraftDetail, setSelectedAircraftDetail] = useState<unknown>(null);
   const [showBoardroom, setShowBoardroom] = useState(false);
   const [zuluNow, setZuluNow] = useState(() => new Date().toISOString().slice(11, 19) + 'Z');
 
@@ -205,6 +213,8 @@ export default function App() {
       inbox: '/inbox',
       workflows: '/workflows',
       agents: '/agents',
+      fleet: '/fleet/aircraft',
+      livemap: '/flights/live',
       autopilot: '/autopilot/status',
       flights: '/public/flights/search',
       readiness: '/readiness',
@@ -327,6 +337,20 @@ export default function App() {
     } catch (err) {
       setStatusMsg((err as Error).message);
     }
+  }
+
+  async function openAircraftDetail(reg: string) {
+    try {
+      const res = await apiFetch<Envelope<unknown>>(`/fleet/aircraft/${reg}`);
+      setSelectedAircraftDetail(res.data);
+    } catch (err) {
+      setStatusMsg((err as Error).message);
+    }
+  }
+
+  async function fetchLiveFlights(): Promise<LiveFlightItem[]> {
+    const res = await apiFetch<Envelope<{ flights: LiveFlightItem[] }>>('/flights/live');
+    return res.data.flights;
   }
 
   async function toggleAgentPause(agentKey: string, paused: boolean) {
@@ -619,7 +643,21 @@ export default function App() {
                   </div>
                 </div>
               )}
+              {tab === 'fleet' && (
+                selectedAircraftDetail ? (
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  <AircraftDetail data={selectedAircraftDetail as any} onBack={() => setSelectedAircraftDetail(null)} />
+                ) : (
+                  <FleetBoard
+                    aircraft={((payload?.data as { aircraft?: FleetAircraftCard[] } | undefined)?.aircraft) ?? []}
+                    onSelect={(reg) => void openAircraftDetail(reg)}
+                  />
+                )
+              )}
+              {tab === 'livemap' && <LiveMap onRefresh={fetchLiveFlights} />}
               {tab === 'flights' && <PublishFlightPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('flights'); }} />}
+              {tab !== 'fleet' && tab !== 'livemap' && (
+                <>
               {tab === 'sms' && <HazardReportPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('sms'); }} />}
               {tab === 'airworthiness' && <LogDefectPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('airworthiness'); }} />}
               {tab === 'ledger' && <JournalEntryPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('ledger'); }} />}
@@ -635,6 +673,8 @@ export default function App() {
                 onToggleAutopilot={toggleAutopilot}
                 onToggleAgent={toggleAgentPause}
               />
+                </>
+              )}
               <details style={{ marginTop: 14 }}>
                 <summary style={{ cursor: 'pointer', fontSize: 11, color: 'var(--text-muted)' }}>Raw API payload</summary>
                 <pre className="mono" style={{ margin: '8px 0 0', padding: 12, borderRadius: 6, background: 'var(--bg)', overflowX: 'auto', fontSize: 11, maxHeight: 320 }}>

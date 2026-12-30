@@ -20,7 +20,23 @@ export interface IFlightSchedule extends Document {
   seatsAvailable: number;
   baseFareINR: number;
   gstRatePct: number;
-  status: 'SCHEDULED' | 'BOARDING' | 'DEPARTED' | 'ARRIVED' | 'DELAYED' | 'CANCELLED';
+  status:
+    | 'SCHEDULED'
+    | 'CHECK_IN'
+    | 'BOARDING'
+    | 'DEPARTED'
+    | 'AIRBORNE'
+    | 'APPROACH'
+    | 'LANDED'
+    | 'TURNAROUND'
+    | 'ARRIVED'
+    | 'DELAYED'
+    | 'CANCELLED';
+  delayMinutes?: number;
+  delayReason?: string;
+  delayedByFlightNumber?: string;
+  estimatedDepartureUtc?: Date;
+  estimatedArrivalUtc?: Date;
   waitingForCrew?: boolean;
   slotChecked?: boolean;
   workflowRunId?: string;
@@ -53,9 +69,26 @@ const FlightScheduleSchema = new Schema<IFlightSchedule>(
     gstRatePct: { type: Number, default: 5, min: 0, max: 28 },
     status: {
       type: String,
-      enum: ['SCHEDULED', 'BOARDING', 'DEPARTED', 'ARRIVED', 'DELAYED', 'CANCELLED'],
+      enum: [
+        'SCHEDULED',
+        'CHECK_IN',
+        'BOARDING',
+        'DEPARTED',
+        'AIRBORNE',
+        'APPROACH',
+        'LANDED',
+        'TURNAROUND',
+        'ARRIVED',
+        'DELAYED',
+        'CANCELLED',
+      ],
       default: 'SCHEDULED',
     },
+    delayMinutes: { type: Number, default: 0, min: 0 },
+    delayReason: { type: String },
+    delayedByFlightNumber: { type: String },
+    estimatedDepartureUtc: { type: Date },
+    estimatedArrivalUtc: { type: Date },
     waitingForCrew: { type: Boolean, default: false },
     slotChecked: { type: Boolean, default: false },
     workflowRunId: { type: String, index: true },
