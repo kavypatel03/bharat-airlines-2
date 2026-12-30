@@ -6,6 +6,7 @@ type TabKey =
   | 'overview'
   | 'inbox'
   | 'workflows'
+  | 'agents'
   | 'autopilot'
   | 'flights'
   | 'readiness'
@@ -97,6 +98,7 @@ export function ModuleView({
   onCheckRouteLaunch,
   onDecideInbox,
   onToggleAutopilot,
+  onToggleAgent,
 }: {
   tab: TabKey;
   data: unknown;
@@ -105,6 +107,7 @@ export function ModuleView({
   onCheckRouteLaunch?: (routeCode: string) => Promise<void>;
   onDecideInbox?: (inboxCode: string, decision: 'APPROVED' | 'REJECTED') => Promise<void>;
   onToggleAutopilot?: (enabled: boolean) => Promise<void>;
+  onToggleAgent?: (agentKey: string, paused: boolean) => Promise<void>;
 }) {
   const [editingCode, setEditingCode] = React.useState<string | null>(null);
   const [evidenceRef, setEvidenceRef] = React.useState('');
@@ -119,6 +122,59 @@ export function ModuleView({
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = data as any;
+
+  if (tab === 'agents' && Array.isArray(d)) {
+    return (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 12 }}>
+        {d.length === 0 ? (
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No agents initialized yet.</p>
+        ) : (
+          d.map((agent: any) => (
+            <div key={agent.agentKey} style={{ padding: 14, borderRadius: 12, background: 'var(--bg)', border: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <strong style={{ fontSize: 13 }}>{agent.name}</strong>
+                <Pill text={agent.paused ? 'PAUSED' : 'ACTIVE'} tone={agent.paused ? 'amber' : 'green'} />
+              </div>
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 8px' }}>{agent.role}</p>
+              <div style={{ display: 'flex', gap: 12, fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, flexWrap: 'wrap' }}>
+                <span>Runs: <strong>{agent.runCount ?? 0}</strong></span>
+                <span>Last run: <strong>{agent.lastRunAt ? new Date(agent.lastRunAt).toLocaleTimeString() : 'Never'}</strong></span>
+              </div>
+              {agent.lastError && (
+                <div style={{ fontSize: 11, color: 'var(--error)', marginBottom: 8 }}>Error: {agent.lastError}</div>
+              )}
+              {onToggleAgent && (
+                <button
+                  className="btn-outline"
+                  style={{ padding: '4px 10px', fontSize: 11, marginBottom: 10 }}
+                  onClick={() => void onToggleAgent(agent.agentKey, !agent.paused)}
+                >
+                  {agent.paused ? 'Resume Agent' : 'Pause Agent'}
+                </button>
+              )}
+              <div style={{ display: 'grid', gap: 4, maxHeight: 190, overflowY: 'auto' }}>
+                {(agent.recentActions ?? []).length === 0 ? (
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>No actions logged yet.</div>
+                ) : (
+                  (agent.recentActions ?? []).map((log: any, idx: number) => (
+                    <div key={log._id || idx} style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 11 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                        <strong>{log.action}</strong>
+                        <span style={{ color: log.status === 'ERROR' ? 'var(--error)' : log.status === 'WARNING' ? 'var(--warning)' : 'var(--text-muted)' }}>
+                          {log.status}
+                        </span>
+                      </div>
+                      <div style={{ color: 'var(--text-muted)', marginTop: 1 }}>{log.reason}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    );
+  }
 
   if (tab === 'workflows' && Array.isArray(d)) {
     return (

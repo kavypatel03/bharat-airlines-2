@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { AutopilotState, DecisionInboxItem } from '../models/DecisionInbox';
 import { WorkflowRun } from '../models/WorkflowRun';
 import { ApprovalPolicy, ensureApprovalPolicy } from '../models/ApprovalPolicy';
+import { AgentActivityLog, AgentControl } from '../models/AgentActivityLog';
+import { SimulationClock } from '../models/SimulationClock';
+import { ensureAgentControls, runTick } from '../core/tick';
 import { requireAuth, requireRoles, type AuthedRequest } from '../core/rbac';
 import { wrapWithDataLabel } from '../core/dataEnvelope';
 import { ensureAutopilotState, runAutonomousCycle } from '../core/autonomousSimEngine';
@@ -159,4 +162,114 @@ autopilotRouter.patch('/approval-policy', requireAuth, requireRoles('MD'), async
   });
 
   res.json(wrapWithDataLabel(updated, { dataLabel: 'MANUAL', source: 'approval-policy' }));
+});
+
+autopilotRouter.post('/internal/tick', async (req, res) => {
+  const configuredSecret = process.env.TICK_SECRET;
+  const providedSecret = req.header('x-tick-secret');
+  if (!configuredSecret || !providedSecret || providedSecret !== configuredSecret) {
+    res.status(401).json({ error: 'Unauthorized tick request.' });
+    return;
+  }
+
+  const schema = z.object({ advanceSimHours: z.number().positive().max(720).optional() }).optional();
+  const parsed = schema.safeParse(req.body);
+  const result = await runTick({
+    advanceSimHours: parsed.success ? parsed.data?.advanceSimHours : undefined,
+  });
+  res.json(wrapWithDataLabel(result, { dataLabel: 'SIMULATED', source: 'tick-engine' }));
+});
+
+autopilotRouter.post('/tick/catch-up', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (req, res) => {
+  const schema = z.object({ advanceSimHours: z.number().positive().max(168).optional() }).optional();
+  const parsed = schema.safeParse(req.body);
+  const result = await runTick({
+    advanceSimHours: parsed.success ? parsed.data?.advanceSimHours : undefined,
+  });
+  res.json(wrapWithDataLabel(result, { dataLabel: 'SIMULATED', source: 'tick-engine' }));
+});
+
+autopilotRouter.patch('/sim-clock/speed', requireAuth, requireRoles('MD'), async (req: AuthedRequest, res) => {
+  const schema = z.object({ speedMultiplier: z.union([z.literal(1), z.literal(60), z.literal(600)]) });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'speedMultiplier must be 1, 60, or 600.' });
+    return;
+  }
+
+  const clock = await SimulationClock.findOneAndUpdate(
+    { singletonKey: 'GLOBAL_CLOCK' },
+    { $set: { speedMultiplier: parsed.data.speedMultiplier, mode: 'FAST_FORWARD', lastUpdatedWallTime: new Date() } },
+    { upsert: true, returnDocument: 'after' }
+  );
+
+  await recordAuditEvent({
+    actorUserId: req.user!.userId,
+    actorRole: req.user!.role,
+    actorName: req.user!.fullName,
+    module: 'SIM_CLOCK',
+    action: 'SPEED_UPDATED',
+    entityType: 'SimulationClock',
+    entityId: 'GLOBAL_CLOCK',
+    reason: `MD set simulation speed to ${parsed.data.speedMultiplier}x.`,
+    outcome: 'SUCCESS',
+    dataLabel: 'MANUAL',
+  });
+
+  res.json(wrapWithDataLabel(clock, { dataLabel: 'MANUAL', source: 'sim-clock' }));
+});
+
+autopilotRouter.get('/agents', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (_req, res) => {
+  await ensureAgentControls();
+  const controls = await AgentControl.find().sort({ agentKey: 1 }).lean();
+  const agents = await Promise.all(
+    controls.map(async (c) => {
+      const recentActions = await AgentActivityLog.find({ agent: c.agentKey })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .lean();
+      return { ...c, recentActions };
+    })
+  );
+  res.json(wrapWithDataLabel(agents, { dataLabel: 'SIMULATED', source: 'agent-engine' }));
+});
+
+autopilotRouter.patch('/agents/:agentKey', requireAuth, requireRoles('MD'), async (req: AuthedRequest, res) => {
+  const schema = z.object({
+    paused: z.boolean().optional(),
+    limits: z.record(z.union([z.number(), z.string(), z.boolean()])).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid agent update payload.' });
+    return;
+  }
+
+  await ensureAgentControls();
+  const agentKey = String(req.params.agentKey);
+  const existing = await AgentControl.findOne({ agentKey });
+  if (!existing) {
+    res.status(404).json({ error: `Agent '${agentKey}' not found.` });
+    return;
+  }
+
+  if (typeof parsed.data.paused === 'boolean') existing.paused = parsed.data.paused;
+  if (parsed.data.limits) existing.limits = { ...existing.limits, ...parsed.data.limits };
+  await existing.save();
+
+  await recordAuditEvent({
+    actorUserId: req.user!.userId,
+    actorRole: req.user!.role,
+    actorName: req.user!.fullName,
+    module: 'AGENTS',
+    action: parsed.data.paused === true ? 'AGENT_PAUSED' : parsed.data.paused === false ? 'AGENT_RESUMED' : 'AGENT_LIMITS_UPDATED',
+    entityType: 'AgentControl',
+    entityId: agentKey,
+    reason: `MD updated agent '${agentKey}'.`,
+    outcome: 'SUCCESS',
+    details: parsed.data as Record<string, unknown>,
+    dataLabel: 'MANUAL',
+  });
+
+  res.json(wrapWithDataLabel(existing, { dataLabel: 'MANUAL', source: 'agent-engine' }));
 });

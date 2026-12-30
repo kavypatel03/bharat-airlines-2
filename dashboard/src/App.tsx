@@ -37,6 +37,7 @@ type TabKey =
   | 'overview'
   | 'inbox'
   | 'workflows'
+  | 'agents'
   | 'autopilot'
   | 'flights'
   | 'readiness'
@@ -99,6 +100,7 @@ const NAV_GROUPS: Array<{
     items: [
       { key: 'inbox', label: 'Decision Inbox', icon: <AlertTriangle size={14} /> },
       { key: 'workflows', label: 'Workflows', icon: <Play size={14} /> },
+      { key: 'agents', label: 'Agents', icon: <Bot size={14} /> },
       { key: 'autopilot', label: '24/7 AI & ML Engine', icon: <Bot size={14} /> },
       { key: 'ai', label: 'AI Governance', icon: <Bot size={14} /> },
     ],
@@ -202,6 +204,7 @@ export default function App() {
       overview: '/health',
       inbox: '/inbox',
       workflows: '/workflows',
+      agents: '/agents',
       autopilot: '/autopilot/status',
       flights: '/public/flights/search',
       readiness: '/readiness',
@@ -226,7 +229,10 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (token) void loadTab(tab);
+    if (token) {
+      void apiFetch('/tick/catch-up', { method: 'POST' }).catch(() => {});
+      void loadTab(tab);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
@@ -318,6 +324,16 @@ export default function App() {
       const res = await apiFetch<Envelope<{ cycle: number; mlBookingsCreated: number; proposalsQueued: number }>>('/autopilot/run-cycle', { method: 'POST' });
       setStatusMsg(`AI Cycle #${res.data.cycle}: ${res.data.mlBookingsCreated} ML ticket(s) booked · ${res.data.proposalsQueued} MD proposal(s) queued.`);
       await loadTab(tab);
+    } catch (err) {
+      setStatusMsg((err as Error).message);
+    }
+  }
+
+  async function toggleAgentPause(agentKey: string, paused: boolean) {
+    try {
+      await apiFetch(`/agents/${agentKey}`, { method: 'PATCH', body: JSON.stringify({ paused }) });
+      setStatusMsg(`Agent '${agentKey}' ${paused ? 'PAUSED' : 'RESUMED'}.`);
+      await loadTab('agents');
     } catch (err) {
       setStatusMsg((err as Error).message);
     }
@@ -617,6 +633,7 @@ export default function App() {
                 onCheckRouteLaunch={checkRouteLaunch}
                 onDecideInbox={decideInbox}
                 onToggleAutopilot={toggleAutopilot}
+                onToggleAgent={toggleAgentPause}
               />
               <details style={{ marginTop: 14 }}>
                 <summary style={{ cursor: 'pointer', fontSize: 11, color: 'var(--text-muted)' }}>Raw API payload</summary>

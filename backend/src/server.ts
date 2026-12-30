@@ -8,7 +8,6 @@ import { seedPhase2Data } from './core/seedPhase2';
 import { seedPhase3Data } from './core/seedPhase3';
 import { seedPhase4Data } from './core/seedPhase4';
 import { seedPhase5and6Data } from './core/seedPhase5and6';
-import { startAutopilotLoop } from './core/autonomousSimEngine';
 import { foundationRouter } from './routes/foundationRoutes';
 import { phase2Router } from './routes/phase2Routes';
 import { phase3Router } from './routes/phase3Routes';
@@ -78,7 +77,6 @@ async function bootstrap() {
   await seedPhase3Data();
   await seedPhase4Data();
   await seedPhase5and6Data();
-  startAutopilotLoop();
   app.listen(env.port, () => {
     logger.info(`Bharat Airlines 2.0 Backend listening on http://localhost:${env.port}`);
   });

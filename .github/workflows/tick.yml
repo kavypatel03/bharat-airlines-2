@@ -1,0 +1,20 @@
+name: Simulation Tick
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger backend catch-up tick
+        run: |
+          if [ -z "${{ secrets.API_URL }}" ] || [ -z "${{ secrets.TICK_SECRET }}" ]; then
+            echo "Set API_URL and TICK_SECRET repository secrets to enable scheduled ticks."
+            exit 0
+          fi
+          curl --fail-with-body -sS -X POST "${{ secrets.API_URL }}/api/v1/internal/tick" \
+            -H "x-tick-secret: ${{ secrets.TICK_SECRET }}" \
+            -H "Content-Type: application/json"

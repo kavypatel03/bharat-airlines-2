@@ -8,6 +8,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "node ./node_modules/typescript/bin/tsc",
     "start": "node dist/server.js",
+    "worker": "tsx src/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
