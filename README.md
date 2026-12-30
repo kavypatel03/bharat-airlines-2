@@ -69,3 +69,39 @@ Start in this order (three separate terminals):
 The `dashboard` and `customer-web` projects must each define `VITE_API_URL` in Vercel as the deployed backend URL ending in `/api/v1` (for example, `https://<backend-domain>/api/v1`). This value is embedded during the frontend build, so redeploy both projects after changing it.
 
 The backend project must define `CORS_ORIGINS` as a comma-separated list of the exact deployed frontend origins, without paths (for example, `https://bharat-airlines-2-s32p-two.vercel.app,https://<customer-web-domain>`). Redeploy the backend after changing this setting. Do not set a production frontend's `VITE_API_URL` to `localhost`.
+
+## Fix Plan Progress (Steps 0–9)
+
+| Step | Scope | Status | Notes |
+| --- | --- | --- | --- |
+| 0 | Clean repo, `.gitignore`, README, green baseline | **Done** | Commit `db82d016` |
+| 1A | Workflow engine (`LEASE_AIRCRAFT`, `PURCHASE_AIRCRAFT`, `PUBLISH_ROUTE`, idempotent 7-step cascade) | **Done** | Commit `f3aa0f6f` |
+| 1B | `ApprovalPolicy`, routine-action filtering, dashboard live checklist & Workflows tab | **Done** | Commit `03d3fa46` |
+| 2 | `runTick(now)` with DB lock, 7 agent modules, `worker.ts`, `.github/workflows/tick.yml`, Agents tab | **Done** | Commit `883dd9a3` |
+| 3 | Full 9-state flight lifecycle, great-circle tracking, delay chain, local Wikimedia aircraft photos, Fleet Board & Live Map | **Done** | Commit `8c10df16` (`A321` reuses `a320neo.jpg` family photo) |
+| 4 | Independent Bank Agent scoring, exact-to-rupee EMI engine, 3-month/low-cash tests, Loans/Leases/History CSV pages | **Done** | Commit `6fafb809` |
+| 5 | DB-grounded AI Assistant (`chat`, `confirm`, `briefing`, `meeting`), emergency stop impact guard, prompt-injection safety | **Done** | Commit `4d189a4a` (plans stored in-memory for single-node; move to MongoDB for multi-instance serverless) |
+| 6 | All 12 OCC operational desks, early weather warning before delay, safety-gated dispatch release | **Done** | Commit `a7d95499` (weather warnings in-memory) |
+| 7 | Customer core backend (Hotel contracts, shared bus dynamic pricing, loyalty miles ledger, promo codes, AES-256-GCM passport, OTP) | **Partly** | Commit `beb6bcc8`; frontend `catalog.ts` hotel/taxi UI wiring, email provider (Brevo/Resend), Razorpay webhook & `react-router` split pending |
+| 8 | Shared `theme.json` (Midnight Green / Pearl & Charcoal / Teal), updated SVG mark, skippable splash loader | **Partly** | Commit `ab0c54c0`; GSAP/Lenis scroll film, Draco/KTX2 compression, instanced seat GLB & Lighthouse audit pending |
+| 9 | Full end-to-end backend story test (`fullStory.e2e.test.ts`), security checklist, free hosting plan | **Done** | Playwright browser E2E not added yet |
+
+## Security Checklist
+- `helmet` security headers enabled
+- Strict `CORS_ORIGINS` allowlist in production
+- Zod request validation on mutating endpoints
+- Rate limiting on login and `/assistant/chat`
+- `bcryptjs` password hashing & short-lived JWTs with `logout-all` session revocation
+- AES-256-GCM passport encryption (`PASSPORT_ENCRYPTION_KEY`)
+- SHA-256 hashed 6-digit OTPs with 10-minute expiry and 5-attempt cap
+- Immutable double-entry journal entries & audit event logging
+- `TICK_SECRET` header required on `POST /api/v1/internal/tick`
+- Zero `node_modules/`, `dist/`, or `.env` files committed
+
+## Free Hosting Plan
+- **Frontends (`dashboard`, `customer-web`):** Vercel Hobby (free)
+- **Backend API:** Vercel serverless or any free Node host (`npm run build && npm start`)
+- **Database:** MongoDB Atlas M0 free tier
+- **Simulation Tick:**
+  - Local / always-on: `cd backend && npm run worker`
+  - Serverless: GitHub Actions `.github/workflows/tick.yml` every 5 minutes (requires `API_URL` and `TICK_SECRET` repository secrets)
