@@ -9,6 +9,7 @@ import { idempotencyMiddleware } from '../core/idempotency';
 import { wrapWithDataLabel } from '../core/dataEnvelope';
 import { postJournalEntry } from '../core/doubleEntryEngine';
 import { recordAuditEvent } from '../core/auditEngine';
+import { computeRotationParams, deriveReturnFlightNumber } from '../core/workflowEngine';
 import {
   airportLocalDate,
   buildConnections,
@@ -35,6 +36,7 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
     seatsTotal: z.number().int().min(10).max(500),
     baseFareINR: z.number().positive(),
     gstRatePct: z.number().min(0).max(28).default(5),
+    createReturnLeg: z.boolean().optional().default(false),
   }).superRefine((flight, context) => {
     if (flight.originIata.toUpperCase() === flight.destinationIata.toUpperCase()) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ['destinationIata'], message: 'Origin and destination must differ.' });
@@ -76,18 +78,50 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
     return;
   }
 
+  const { createReturnLeg, ...flightData } = parsed.data;
   const flight = await FlightSchedule.create({
-    ...parsed.data,
-    flightNumber: parsed.data.flightNumber.toUpperCase(),
-    originIata: parsed.data.originIata.toUpperCase(),
-    destinationIata: parsed.data.destinationIata.toUpperCase(),
-    aircraftRegistration: parsed.data.aircraftRegistration.toUpperCase(),
-    departureUtc: new Date(parsed.data.departureUtc),
-    arrivalUtc: new Date(parsed.data.arrivalUtc),
-    seatsAvailable: parsed.data.seatsTotal,
+    ...flightData,
+    flightNumber: flightData.flightNumber.toUpperCase(),
+    originIata: flightData.originIata.toUpperCase(),
+    destinationIata: flightData.destinationIata.toUpperCase(),
+    aircraftRegistration: flightData.aircraftRegistration.toUpperCase(),
+    departureUtc: new Date(flightData.departureUtc),
+    arrivalUtc: new Date(flightData.arrivalUtc),
+    seatsAvailable: flightData.seatsTotal,
     status: 'SCHEDULED',
     dataLabel: 'MANUAL',
   });
+
+  let returnFlight = null;
+  if (createReturnLeg) {
+    const durationHrs = (flight.arrivalUtc.getTime() - flight.departureUtc.getTime()) / 3_600_000;
+    const { turnaroundHrs } = computeRotationParams(durationHrs);
+    const retDep = new Date(flight.arrivalUtc.getTime() + turnaroundHrs * 3_600_000);
+    const retArr = new Date(retDep.getTime() + durationHrs * 3_600_000);
+    const retNumber = deriveReturnFlightNumber(flight.flightNumber);
+    returnFlight = await FlightSchedule.findOneAndUpdate(
+      { flightNumber: retNumber, departureUtc: retDep },
+      {
+        $setOnInsert: {
+          flightNumber: retNumber,
+          originIata: flight.destinationIata,
+          destinationIata: flight.originIata,
+          departureUtc: retDep,
+          arrivalUtc: retArr,
+          aircraftRegistration: flight.aircraftRegistration,
+          aircraftModel: flight.aircraftModel,
+          seatsTotal: flight.seatsTotal,
+          seatsAvailable: flight.seatsTotal,
+          baseFareINR: flight.baseFareINR,
+          gstRatePct: flight.gstRatePct,
+          status: 'SCHEDULED',
+          dataLabel: 'MANUAL',
+        },
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
+  }
+
   await recordAuditEvent({
     actorUserId: req.user!.userId,
     actorRole: req.user!.role,
@@ -96,11 +130,20 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
     action: 'FLIGHT_PUBLISHED',
     entityType: 'FlightSchedule',
     entityId: flight.flightNumber,
-    reason: `Published ${flight.originIata}->${flight.destinationIata} (${flight.seatsTotal} seats).`,
+    reason: returnFlight
+      ? `Published ${flight.originIata}->${flight.destinationIata} + return ${returnFlight.flightNumber} ${returnFlight.originIata}->${returnFlight.destinationIata} (${flight.seatsTotal} seats).`
+      : `Published ${flight.originIata}->${flight.destinationIata} (${flight.seatsTotal} seats).`,
     outcome: 'SUCCESS',
     dataLabel: 'MANUAL',
   });
-  res.status(201).json(wrapWithDataLabel(flight, { dataLabel: 'MANUAL', source: 'flight-schedule-inventory' }));
+  res
+    .status(201)
+    .json(
+      wrapWithDataLabel(
+        returnFlight ? { ...flight.toObject(), returnFlight } : flight,
+        { dataLabel: 'MANUAL', source: 'flight-schedule-inventory' }
+      )
+    );
 });
 
 // =========================================================================

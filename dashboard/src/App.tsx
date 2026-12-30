@@ -174,6 +174,7 @@ export default function App() {
   const [resetError, setResetError] = useState('');
   const [resetting, setResetting] = useState(false);
   const tabCacheRef = useRef<Map<string, Envelope<unknown>>>(new Map());
+  const tabReqIdRef = useRef(0);
   const [showBoardroom, setShowBoardroom] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [zuluNow, setZuluNow] = useState(() => new Date().toISOString().slice(11, 19) + 'Z');
@@ -262,6 +263,7 @@ export default function App() {
       costs: '/infrastructure-costs',
     };
     // Instant render from cache if visited; clear stale previous-tab payload otherwise
+    const reqId = ++tabReqIdRef.current;
     const cached = tabCacheRef.current.get(nextTab);
     setPayload(cached ?? null);
 
@@ -272,10 +274,15 @@ export default function App() {
       }
       const res = await apiFetch<Envelope<unknown>>(pathMap[nextTab]);
       tabCacheRef.current.set(nextTab, res);
-      setPayload(res);
+      // Ignore stale responses if the user already switched to another tab
+      if (reqId === tabReqIdRef.current) {
+        setPayload(res);
+      }
       void refreshOccSnapshot();
     } catch (err) {
-      setStatusMsg((err as Error).message);
+      if (reqId === tabReqIdRef.current) {
+        setStatusMsg((err as Error).message);
+      }
     }
   }
 
@@ -409,6 +416,7 @@ export default function App() {
       setStartupSteps([]);
       setLastWorkflowRun(null);
       setSelectedAircraftDetail(null);
+      tabCacheRef.current.clear();
       setShowResetModal(false);
       setResetConfirmText('');
       setResetPassword('');

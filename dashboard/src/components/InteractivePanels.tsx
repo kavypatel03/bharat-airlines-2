@@ -37,6 +37,7 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
   const [arrivalUtc, setArrivalUtc] = useState(() =>
     new Date(Date.now() + 10 * 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 16)
   );
+  const [createReturnLeg, setCreateReturnLeg] = useState(true);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
@@ -61,9 +62,14 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
           seatsTotal: Number(seats),
           baseFareINR: Number(fare),
           gstRatePct: 5,
+          createReturnLeg,
         }),
       });
-      onDone(`Published ${flightNumber} (${origin} → ${dest}). It is now LIVE & bookable on the Customer Website (:5174)!`);
+      onDone(
+        createReturnLeg
+          ? `Published ${flightNumber} (${origin} → ${dest}) + paired return leg (${dest} → ${origin}). Both are LIVE on Customer Web!`
+          : `Published ${flightNumber} (${origin} → ${dest}). It is now LIVE & bookable on Customer Web!`
+      );
     } catch (err) {
       onDone((err as Error).message);
     } finally {
@@ -109,9 +115,15 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
         <div><label style={labelStyle}>Base Fare (₹)</label><input className="input" type="number" min={1000} value={fare} onChange={(e) => setFare(Number(e.target.value))} required /></div>
         <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Publishing...' : 'Publish Live Flight'}</button>
       </div>
-      <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '8px 0 0' }}>
-        Enter scheduled times in UTC. Published legs with valid transfer windows are combined into bookable connections automatically.
-      </p>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text)', cursor: 'pointer' }}>
+          <input type="checkbox" checked={createReturnLeg} onChange={(e) => setCreateReturnLeg(e.target.checked)} />
+          Auto-create paired return flight ({dest} → {origin}) after aircraft turnaround
+        </label>
+        <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: 0 }}>
+          Enter scheduled times in UTC. Published legs with valid transfer windows are combined into bookable connections automatically.
+        </p>
+      </div>
     </form>
   );
 }

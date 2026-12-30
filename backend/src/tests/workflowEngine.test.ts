@@ -103,9 +103,22 @@ describe('Bharat Airlines 2.0 — Step 1A Workflow Engine', () => {
     const tb = await computeTrialBalance();
     expect(tb.balanced).toBe(true);
 
-    // 14 FlightSchedule rows using the NEW registration (never VT-BHA) with fare buckets
-    const flights = await FlightSchedule.find({ workflowRunId: 'WF-INB-LEASE-A350' }).lean();
-    expect(flights.length).toBe(14);
+    // 14 paired outbound + return rotations = 28 FlightSchedule rows using the NEW registration (never VT-BHA) with fare buckets
+    const flights = await FlightSchedule.find({ workflowRunId: 'WF-INB-LEASE-A350' }).sort({ departureUtc: 1 }).lean();
+    expect(flights.length).toBe(28);
+    const outbound = flights.filter((f) => f.originIata === 'DEL' && f.destinationIata === 'CDG');
+    const inbound = flights.filter((f) => f.originIata === 'CDG' && f.destinationIata === 'DEL');
+    expect(outbound.length).toBe(14);
+    expect(inbound.length).toBe(14);
+    for (let i = 0; i < 14; i++) {
+      expect(inbound[i].flightNumber).toBe('BH606');
+      expect(inbound[i].aircraftRegistration).toBe('VT-BHX');
+      const turnaroundMs = new Date(inbound[i].departureUtc).getTime() - new Date(outbound[i].arrivalUtc).getTime();
+      expect(turnaroundMs).toBeGreaterThanOrEqual(90 * 60_000);
+      if (i > 0) {
+        expect(new Date(outbound[i].departureUtc).getTime()).toBeGreaterThan(new Date(inbound[i - 1].arrivalUtc).getTime());
+      }
+    }
     for (const f of flights) {
       expect(f.aircraftRegistration).toBe('VT-BHX');
       expect(f.aircraftRegistration).not.toBe('VT-BHA');
@@ -163,7 +176,7 @@ describe('Bharat Airlines 2.0 — Step 1A Workflow Engine', () => {
 
     expect(await AircraftTail.countDocuments({ registration: 'VT-BHY' })).toBe(1);
     expect(await JournalEntry.countDocuments({ referenceId: 'WF-INB-IDEMP-01' })).toBe(1);
-    expect(await FlightSchedule.countDocuments({ workflowRunId: 'WF-INB-IDEMP-01' })).toBe(14);
+    expect(await FlightSchedule.countDocuments({ workflowRunId: 'WF-INB-IDEMP-01' })).toBe(28);
     expect(await TrainingPlan.countDocuments({ triggerWorkflowRunId: 'WF-INB-IDEMP-01' })).toBe(1);
 
     const je = await JournalEntry.findOne({ referenceId: 'WF-INB-IDEMP-01' }).lean();
@@ -277,8 +290,10 @@ describe('Bharat Airlines 2.0 — Step 1A Workflow Engine', () => {
     expect(res.status).toBe(200);
     const run = res.body.data.workflowRun;
     expect(run.overallStatus).toBe('COMPLETED');
-    const flights = await FlightSchedule.find({ workflowRunId: 'WF-INB-ROUTE-GO' }).lean();
-    expect(flights.length).toBe(14);
+    const flights = await FlightSchedule.find({ workflowRunId: 'WF-INB-ROUTE-GO' }).sort({ departureUtc: 1 }).lean();
+    expect(flights.length).toBe(28);
+    expect(flights.filter((f) => f.originIata === 'DEL' && f.destinationIata === 'DXB').length).toBe(14);
+    expect(flights.filter((f) => f.originIata === 'DXB' && f.destinationIata === 'DEL').length).toBe(14);
     expect(flights[0].aircraftRegistration).toBe('VT-RDY');
     expect(flights[0].waitingForCrew).toBe(false);
     expect(flights[0].fareBuckets?.length).toBe(5);

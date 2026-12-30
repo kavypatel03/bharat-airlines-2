@@ -309,11 +309,12 @@ export function ModuleView({
     const fmtUtc = (iso: string) => {
       if (!iso) return '—';
       const dt = new Date(iso);
-      return `${dt.toISOString().slice(0, 10)} · ${dt.toISOString().slice(11, 16)}Z`;
+      return Number.isNaN(dt.getTime()) ? '—' : `${dt.toISOString().slice(0, 10)} · ${dt.toISOString().slice(11, 16)}Z`;
     };
     const fmtIst = (iso: string) => {
       if (!iso) return '';
       const dt = new Date(iso);
+      if (Number.isNaN(dt.getTime())) return '';
       return dt.toLocaleString('en-IN', {
         timeZone: 'Asia/Kolkata',
         day: '2-digit',
@@ -324,13 +325,18 @@ export function ModuleView({
       }) + ' IST';
     };
 
+    const scheduleRows = d.flights.filter((f: any) => f && f.departureUtc && f.arrivalUtc);
+    const hasMissingFields = d.flights.length > 0 && scheduleRows.length === 0;
+
     return (
       <div style={{ display: 'grid', gap: 10 }}>
         <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <span>Showing <strong>{d.flights.length}</strong> live/upcoming scheduled flight(s) (next 90 days)</span>
+          <span>Showing <strong>{scheduleRows.length}</strong> live/upcoming scheduled flight(s) (next 90 days)</span>
           <span>Times shown in both <strong>UTC</strong> and <strong>IST</strong></span>
         </div>
-        {d.flights.length === 0 ? (
+        {hasMissingFields ? (
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Refreshing flight schedule timings from database…</p>
+        ) : scheduleRows.length === 0 ? (
           <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No flights scheduled yet. Click <strong>Start Airline</strong> or approve a fleet/route proposal in the Decision Inbox.</p>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -348,32 +354,50 @@ export function ModuleView({
                 </tr>
               </thead>
               <tbody>
-                {d.flights.map((f: any) => (
-                  <tr key={f._id}>
-                    <td style={tdStyle}><strong>{f.flightNumber}</strong></td>
-                    <td style={tdStyle}>{f.originIata} → {f.destinationIata}</td>
-                    <td style={tdStyle}>
-                      <div className="mono" style={{ fontSize: 11.5 }}>{fmtUtc(f.departureUtc)}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{fmtIst(f.departureUtc)}</div>
-                    </td>
-                    <td style={tdStyle}>
-                      <div className="mono" style={{ fontSize: 11.5 }}>{fmtUtc(f.arrivalUtc)}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{fmtIst(f.arrivalUtc)}</div>
-                    </td>
-                    <td style={tdStyle}>{f.aircraftModel} ({f.aircraftRegistration})</td>
-                    <td style={tdStyle}>{f.seatsAvailable} / {f.seatsTotal}</td>
-                    <td style={tdStyle}>
-                      <strong>{fmtINR(f.totalPriceWithTaxesINR)}</strong>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{fmtINR(f.baseFareINR)} + {fmtINR(f.taxINR)}</div>
-                    </td>
-                    <td style={tdStyle}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <Pill text={f.status} tone={f.status === 'DELAYED' ? 'amber' : f.status === 'CANCELLED' ? 'red' : 'green'} />
-                        {f.waitingForCrew && <Pill text="WAIT CREW" tone="amber" />}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {scheduleRows.map((f: any) => {
+                  const baseINR = typeof f.baseFareINR === 'number' ? f.baseFareINR : undefined;
+                  const taxINR =
+                    typeof f.taxINR === 'number'
+                      ? f.taxINR
+                      : baseINR !== undefined
+                        ? Math.round((baseINR * (Number(f.gstRatePct ?? 5))) / 100)
+                        : undefined;
+                  const totalINR =
+                    typeof f.totalPriceWithTaxesINR === 'number'
+                      ? f.totalPriceWithTaxesINR
+                      : baseINR !== undefined && taxINR !== undefined
+                        ? baseINR + taxINR
+                        : undefined;
+
+                  return (
+                    <tr key={f._id || `${f.flightNumber}-${f.departureUtc}`}>
+                      <td style={tdStyle}><strong>{f.flightNumber}</strong></td>
+                      <td style={tdStyle}>{f.originIata} → {f.destinationIata}</td>
+                      <td style={tdStyle}>
+                        <div className="mono" style={{ fontSize: 11.5 }}>{fmtUtc(f.departureUtc)}</div>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{fmtIst(f.departureUtc)}</div>
+                      </td>
+                      <td style={tdStyle}>
+                        <div className="mono" style={{ fontSize: 11.5 }}>{fmtUtc(f.arrivalUtc)}</div>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{fmtIst(f.arrivalUtc)}</div>
+                      </td>
+                      <td style={tdStyle}>{f.aircraftModel} ({f.aircraftRegistration})</td>
+                      <td style={tdStyle}>{f.seatsAvailable ?? '—'} / {f.seatsTotal ?? '—'}</td>
+                      <td style={tdStyle}>
+                        <strong>{totalINR !== undefined ? fmtINR(totalINR) : '—'}</strong>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          {baseINR !== undefined ? fmtINR(baseINR) : '—'} + {taxINR !== undefined ? fmtINR(taxINR) : '—'}
+                        </div>
+                      </td>
+                      <td style={tdStyle}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <Pill text={f.status} tone={f.status === 'DELAYED' ? 'amber' : f.status === 'CANCELLED' ? 'red' : 'green'} />
+                          {f.waitingForCrew && <Pill text="WAIT CREW" tone="amber" />}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

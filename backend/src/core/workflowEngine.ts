@@ -209,6 +209,23 @@ async function checkCrewAndPlan(input: {
   return { blocked: true, missingRoles, reason };
 }
 
+export function deriveReturnFlightNumber(flightNumber: string): string {
+  const m = flightNumber.trim().toUpperCase().match(/^([A-Z]+)(\d+)$/);
+  if (!m) return `${flightNumber.trim().toUpperCase()}R`;
+  return `${m[1]}${Number(m[2]) + 1}`;
+}
+
+export function computeRotationParams(durationHrs: number): {
+  turnaroundHrs: number;
+  rotationDays: number;
+} {
+  // Realistic ground turnaround: 1.5h short-haul (<=4h), 2.0h medium/long-haul (>4h)
+  const turnaroundHrs = durationHrs > 4 ? 2.0 : 1.5;
+  const fullCycleHrs = durationHrs * 2 + turnaroundHrs * 2;
+  const rotationDays = Math.max(1, Math.ceil(fullCycleHrs / 24));
+  return { turnaroundHrs, rotationDays };
+}
+
 async function create14DaySchedule(input: {
   flightNumber: string;
   originIata: string;
@@ -222,12 +239,15 @@ async function create14DaySchedule(input: {
   workflowRunId: string;
   simDate: Date;
   startOffsetDays: number;
-}): Promise<number> {
+}): Promise<{ outboundCount: number; returnCount: number; totalCount: number; returnFlightNumber: string; turnaroundHrs: number; rotationDays: number }> {
   const baseDay = new Date(Date.UTC(input.simDate.getUTCFullYear(), input.simDate.getUTCMonth(), input.simDate.getUTCDate()));
-  let createdOrExisting = 0;
+  const returnFlightNumber = deriveReturnFlightNumber(input.flightNumber);
+  const { turnaroundHrs, rotationDays } = computeRotationParams(input.durationHrs);
+  let outboundCount = 0;
+  let returnCount = 0;
 
   for (let d = 0; d < 14; d++) {
-    const dep = new Date(baseDay.getTime() + (input.startOffsetDays + d) * 86_400_000 + 6 * 3_600_000);
+    const dep = new Date(baseDay.getTime() + (input.startOffsetDays + d * rotationDays) * 86_400_000 + 6 * 3_600_000);
     const arr = new Date(dep.getTime() + input.durationHrs * 3_600_000);
 
     await FlightSchedule.updateOne(
@@ -255,10 +275,47 @@ async function create14DaySchedule(input: {
       },
       { upsert: true }
     );
-    createdOrExisting += 1;
+    outboundCount += 1;
+
+    // Paired return leg on the exact same aircraft after realistic turnaround time
+    const retDep = new Date(arr.getTime() + turnaroundHrs * 3_600_000);
+    const retArr = new Date(retDep.getTime() + input.durationHrs * 3_600_000);
+    await FlightSchedule.updateOne(
+      { flightNumber: returnFlightNumber, departureUtc: retDep },
+      {
+        $setOnInsert: {
+          flightNumber: returnFlightNumber,
+          originIata: input.destinationIata,
+          destinationIata: input.originIata,
+          departureUtc: retDep,
+          arrivalUtc: retArr,
+          aircraftRegistration: input.aircraftRegistration.toUpperCase(),
+          aircraftModel: input.aircraftModel,
+          seatsTotal: input.seatsTotal,
+          seatsAvailable: input.seatsTotal,
+          baseFareINR: input.baseFareINR,
+          gstRatePct: 5,
+          status: 'SCHEDULED',
+          waitingForCrew: input.waitingForCrew,
+          slotChecked: true,
+          workflowRunId: input.workflowRunId,
+          fareBuckets: [],
+          dataLabel: 'MANUAL',
+        },
+      },
+      { upsert: true }
+    );
+    returnCount += 1;
   }
 
-  return createdOrExisting;
+  return {
+    outboundCount,
+    returnCount,
+    totalCount: outboundCount + returnCount,
+    returnFlightNumber,
+    turnaroundHrs,
+    rotationDays,
+  };
 }
 
 async function pickUnservedRoute(payload: Record<string, unknown>, modelCode: string) {
@@ -467,11 +524,11 @@ async function handleAircraftInduction(
     await run.save();
   }
 
-  // Step 5: 14-day flight schedule
+  // Step 5: 14-day paired outbound + return flight schedule
   const scheduleStep = getOrCreateStep(run, 'schedule', 'Schedule Agent');
   if (scheduleStep.status !== 'DONE') {
     scheduleStep.startedAt = new Date();
-    const count = await create14DaySchedule({
+    const sched = await create14DaySchedule({
       flightNumber: route.flightNumber,
       originIata: route.originIata,
       destinationIata: route.destinationIata,
@@ -487,8 +544,18 @@ async function handleAircraftInduction(
     });
     markStepDone(
       scheduleStep,
-      `Created ${count} daily flights (${route.flightNumber}, ${route.originIata} → ${route.destinationIata}) assigned to ${registration}${crewBlocked ? ' (waiting for crew)' : ''}.`,
-      { flightNumber: route.flightNumber, count, aircraftRegistration: registration, waitingForCrew: crewBlocked }
+      `Created ${sched.outboundCount} outbound (${route.flightNumber} ${route.originIata}→${route.destinationIata}) + ${sched.returnCount} return (${sched.returnFlightNumber} ${route.destinationIata}→${route.originIata}) = ${sched.totalCount} flights on ${registration} (${sched.turnaroundHrs}h turnaround, every ${sched.rotationDays}d)${crewBlocked ? ' (waiting for crew)' : ''}.`,
+      {
+        flightNumber: route.flightNumber,
+        returnFlightNumber: sched.returnFlightNumber,
+        outboundCount: sched.outboundCount,
+        returnCount: sched.returnCount,
+        count: sched.totalCount,
+        turnaroundHrs: sched.turnaroundHrs,
+        rotationDays: sched.rotationDays,
+        aircraftRegistration: registration,
+        waitingForCrew: crewBlocked,
+      }
     );
     await run.save();
   }
@@ -651,11 +718,11 @@ async function handlePublishRoute(
     await run.save();
   }
 
-  // Step 3: Schedule 14 days
+  // Step 3: Schedule 14 paired outbound + return rotations
   const scheduleStep = getOrCreateStep(run, 'schedule', 'Schedule Agent');
   if (scheduleStep.status !== 'DONE') {
     scheduleStep.startedAt = new Date();
-    const count = await create14DaySchedule({
+    const sched = await create14DaySchedule({
       flightNumber,
       originIata,
       destinationIata,
@@ -671,8 +738,18 @@ async function handlePublishRoute(
     });
     markStepDone(
       scheduleStep,
-      `Created ${count} daily flights (${flightNumber}, ${originIata} → ${destinationIata}) on ${assignedTail.registration}${crewBlocked ? ' (waiting for crew)' : ''}.`,
-      { flightNumber, count, aircraftRegistration: assignedTail.registration, waitingForCrew: crewBlocked }
+      `Created ${sched.outboundCount} outbound (${flightNumber} ${originIata}→${destinationIata}) + ${sched.returnCount} return (${sched.returnFlightNumber} ${destinationIata}→${originIata}) = ${sched.totalCount} flights on ${assignedTail.registration} (${sched.turnaroundHrs}h turnaround, every ${sched.rotationDays}d)${crewBlocked ? ' (waiting for crew)' : ''}.`,
+      {
+        flightNumber,
+        returnFlightNumber: sched.returnFlightNumber,
+        outboundCount: sched.outboundCount,
+        returnCount: sched.returnCount,
+        count: sched.totalCount,
+        turnaroundHrs: sched.turnaroundHrs,
+        rotationDays: sched.rotationDays,
+        aircraftRegistration: assignedTail.registration,
+        waitingForCrew: crewBlocked,
+      }
     );
     await run.save();
   }
