@@ -139,9 +139,10 @@ phase4Router.get('/public/flights/search', async (req, res) => {
         .lean()
     : await FlightSchedule.find({
         status: { $ne: 'CANCELLED' },
-        departureUtc: { $gte: new Date(Date.now() - 18 * 3_600_000), $lte: new Date(Date.now() + 21 * 86_400_000) },
+        departureUtc: { $gte: new Date(Date.now() - 24 * 3_600_000), $lte: new Date(Date.now() + 90 * 86_400_000) },
       })
         .sort({ departureUtc: 1 })
+        .limit(300)
         .lean();
 
   const price = (f: (typeof flights)[number]) => {

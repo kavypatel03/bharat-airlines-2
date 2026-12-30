@@ -306,24 +306,78 @@ export function ModuleView({
   }
 
   if (tab === 'flights' && Array.isArray(d.flights)) {
+    const fmtUtc = (iso: string) => {
+      if (!iso) return '—';
+      const dt = new Date(iso);
+      return `${dt.toISOString().slice(0, 10)} · ${dt.toISOString().slice(11, 16)}Z`;
+    };
+    const fmtIst = (iso: string) => {
+      if (!iso) return '';
+      const dt = new Date(iso);
+      return dt.toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }) + ' IST';
+    };
+
     return (
-      <div style={{ overflowX: 'auto' }}>
-        <table style={tableStyle}>
-          <thead><tr><th style={thStyle}>Flight</th><th style={thStyle}>Route</th><th style={thStyle}>Aircraft</th><th style={thStyle}>Seats Left</th><th style={thStyle}>Base + GST</th><th style={thStyle}>Total Fare</th><th style={thStyle}>Status</th></tr></thead>
-          <tbody>
-            {d.flights.map((f: any) => (
-              <tr key={f._id}>
-                <td style={tdStyle}><strong>{f.flightNumber}</strong></td>
-                <td style={tdStyle}>{f.originIata} → {f.destinationIata}</td>
-                <td style={tdStyle}>{f.aircraftModel} ({f.aircraftRegistration})</td>
-                <td style={tdStyle}>{f.seatsAvailable} / {f.seatsTotal}</td>
-                <td style={tdStyle}>{fmtINR(f.baseFareINR)} + {fmtINR(f.taxINR)}</td>
-                <td style={tdStyle}><strong>{fmtINR(f.totalPriceWithTaxesINR)}</strong></td>
-                <td style={tdStyle}><Pill text={f.status} tone="green" /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div style={{ display: 'grid', gap: 10 }}>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <span>Showing <strong>{d.flights.length}</strong> live/upcoming scheduled flight(s) (next 90 days)</span>
+          <span>Times shown in both <strong>UTC</strong> and <strong>IST</strong></span>
+        </div>
+        {d.flights.length === 0 ? (
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No flights scheduled yet. Click <strong>Start Airline</strong> or approve a fleet/route proposal in the Decision Inbox.</p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={tableStyle}>
+              <thead>
+                <tr>
+                  <th style={thStyle}>Flight</th>
+                  <th style={thStyle}>Route</th>
+                  <th style={thStyle}>Departure (UTC / IST)</th>
+                  <th style={thStyle}>Arrival (UTC / IST)</th>
+                  <th style={thStyle}>Aircraft</th>
+                  <th style={thStyle}>Seats Left</th>
+                  <th style={thStyle}>Total Fare</th>
+                  <th style={thStyle}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.flights.map((f: any) => (
+                  <tr key={f._id}>
+                    <td style={tdStyle}><strong>{f.flightNumber}</strong></td>
+                    <td style={tdStyle}>{f.originIata} → {f.destinationIata}</td>
+                    <td style={tdStyle}>
+                      <div className="mono" style={{ fontSize: 11.5 }}>{fmtUtc(f.departureUtc)}</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{fmtIst(f.departureUtc)}</div>
+                    </td>
+                    <td style={tdStyle}>
+                      <div className="mono" style={{ fontSize: 11.5 }}>{fmtUtc(f.arrivalUtc)}</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{fmtIst(f.arrivalUtc)}</div>
+                    </td>
+                    <td style={tdStyle}>{f.aircraftModel} ({f.aircraftRegistration})</td>
+                    <td style={tdStyle}>{f.seatsAvailable} / {f.seatsTotal}</td>
+                    <td style={tdStyle}>
+                      <strong>{fmtINR(f.totalPriceWithTaxesINR)}</strong>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{fmtINR(f.baseFareINR)} + {fmtINR(f.taxINR)}</div>
+                    </td>
+                    <td style={tdStyle}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <Pill text={f.status} tone={f.status === 'DELAYED' ? 'amber' : f.status === 'CANCELLED' ? 'red' : 'green'} />
+                        {f.waitingForCrew && <Pill text="WAIT CREW" tone="amber" />}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     );
   }
