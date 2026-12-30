@@ -18,6 +18,52 @@ Fresh, research-grade dual-app airline simulator and commercial web platform bui
 - Immutable **Audit Event** log with linked corrections.
 - **Free-Tier & Production Cost Dashboard** with limit warnings.
 
+## How to run
+
+### Prerequisites
+- Node.js 22+ (tested on Node 24) and npm
+- MongoDB — either **local MongoDB** (`mongodb://127.0.0.1:27017/bharat_airlines_2`) or a **MongoDB Atlas free tier (M0)** connection string (`mongodb+srv://...`)
+
+### 1. Configure environment variables
+Copy each `.env.example` to `.env` (never commit `.env`):
+- `backend/.env`:
+  - `PORT=4000`
+  - `NODE_ENV=development`
+  - `MONGODB_URI=mongodb://127.0.0.1:27017/bharat_airlines_2` (or your Atlas M0 URI)
+  - `JWT_SECRET=<random 32+ character string>`
+  - `CORS_ORIGINS=http://localhost:5173,http://localhost:5174`
+  - `MD_INITIAL_EMAIL=md@bharatairlines.in`
+  - `MD_INITIAL_PASSWORD=<strong unique password, 16+ characters for production>`
+  - `PAYMENT_MODE=sandbox`
+- `dashboard/.env`:
+  - `VITE_API_URL=http://localhost:4000/api/v1`
+- `customer-web/.env`:
+  - `VITE_API_URL=http://localhost:4000/api/v1`
+
+### 2. Install dependencies
+Run inside each app folder:
+```bash
+cd backend && npm ci
+cd ../dashboard && npm ci
+cd ../customer-web && npm ci
+```
+
+### 3. Seed & start order (ports)
+Seeding runs automatically and idempotently when the backend boots (Chart of Accounts, Data Source Register, Free-Tier Cost Register, Simulation Clock, MD account, AOC checklist, stations, traffic right placeholder, approved vendor/inventory, aircraft tail, sample schedules `BH402`/`BH403`/`BH510`, competitor benchmarks, and AI governance registry).
+
+Start in this order (three separate terminals):
+1. **Backend API (`:4000`):** `cd backend && npm run dev` — verify at `http://localhost:4000/api/v1/health`
+2. **MD Command Center (`:5173`):** `cd dashboard && npm run dev` — open `http://localhost:5173`
+3. **Customer Website (`:5174`):** `cd customer-web && npm run dev` — open `http://localhost:5174`
+
+### 4. Checks & tests
+- Backend typecheck, build & tests (uses isolated `*_test` database):
+  `cd backend && npm run typecheck && npm run build && npm test`
+- Dashboard typecheck & build:
+  `cd dashboard && npx tsc --noEmit && npm run build`
+- Customer web typecheck, build & forbidden-word copy gate:
+  `cd customer-web && npx tsc --noEmit && npm run build && npm run check:copy`
+
 ## Vercel API Configuration
 
 The `dashboard` and `customer-web` projects must each define `VITE_API_URL` in Vercel as the deployed backend URL ending in `/api/v1` (for example, `https://<backend-domain>/api/v1`). This value is embedded during the frontend build, so redeploy both projects after changing it.
