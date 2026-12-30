@@ -8,6 +8,7 @@ import { seedPhase2Data } from './core/seedPhase2';
 import { seedPhase3Data } from './core/seedPhase3';
 import { seedPhase4Data } from './core/seedPhase4';
 import { seedPhase5and6Data } from './core/seedPhase5and6';
+import { SimulationClock } from './models/SimulationClock';
 import { foundationRouter } from './routes/foundationRoutes';
 import { phase2Router } from './routes/phase2Routes';
 import { phase3Router } from './routes/phase3Routes';
@@ -95,10 +96,13 @@ function ensureInitialized(): Promise<void> {
       }
       await connectDatabase();
       await seedFoundationData();
-      await seedPhase2Data();
-      await seedPhase3Data();
-      await seedPhase4Data();
-      await seedPhase5and6Data();
+      const clock = await SimulationClock.findOne({ singletonKey: 'GLOBAL_CLOCK' }).select('notes').lean();
+      if (clock?.notes !== 'DAY_ZERO_RESET' && clock?.notes !== 'AIRLINE_STARTED') {
+        await seedPhase2Data();
+        await seedPhase3Data();
+        await seedPhase4Data();
+        await seedPhase5and6Data();
+      }
     })().catch((err) => {
       initPromise = null;
       throw err;

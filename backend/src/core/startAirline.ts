@@ -51,13 +51,13 @@ export async function startAirlineDayOne(actor: {
       {
         $setOnInsert: {
           singletonKey: 'GLOBAL_CLOCK',
-          simTime: new Date('2027-01-01T00:00:00.000Z'),
-          notes: 'Initial Day-1 airline launch epoch.',
+          simTime: now,
         },
         $set: {
           mode: 'FAST_FORWARD',
           speedMultiplier: 60,
           lastUpdatedWallTime: now,
+          notes: 'AIRLINE_STARTED',
         },
       },
       { upsert: true, returnDocument: 'after' }
@@ -457,6 +457,7 @@ export async function resetAirlineToDayZero(actor: {
         lockOwner: null,
         lockExpiresAt: null,
         totalTicks: 0,
+        notes: 'DAY_ZERO_RESET',
       },
     },
     { upsert: true, returnDocument: 'after' }
