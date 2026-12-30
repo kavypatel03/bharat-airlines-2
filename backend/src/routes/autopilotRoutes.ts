@@ -224,16 +224,22 @@ autopilotRouter.patch('/sim-clock/speed', requireAuth, requireRoles('MD'), async
 
 autopilotRouter.get('/agents', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (_req, res) => {
   await ensureAgentControls();
-  const controls = await AgentControl.find().sort({ agentKey: 1 }).lean();
-  const agents = await Promise.all(
-    controls.map(async (c) => {
-      const recentActions = await AgentActivityLog.find({ agent: c.agentKey })
-        .sort({ createdAt: -1 })
-        .limit(20)
-        .lean();
-      return { ...c, recentActions };
-    })
-  );
+  const [controls, allLogs] = await Promise.all([
+    AgentControl.find().sort({ agentKey: 1 }).lean(),
+    AgentActivityLog.find().sort({ createdAt: -1 }).limit(140).lean(),
+  ]);
+
+  const logsByAgent = new Map<string, typeof allLogs>();
+  for (const log of allLogs) {
+    const arr = logsByAgent.get(log.agent) ?? [];
+    if (arr.length < 20) arr.push(log);
+    logsByAgent.set(log.agent, arr);
+  }
+
+  const agents = controls.map((c) => ({
+    ...c,
+    recentActions: logsByAgent.get(c.agentKey) ?? [],
+  }));
   res.json(wrapWithDataLabel(agents, { dataLabel: 'SIMULATED', source: 'agent-engine' }));
 });
 

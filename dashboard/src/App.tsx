@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ShieldCheck,
   AlertTriangle,
@@ -173,6 +173,7 @@ export default function App() {
   const [resetPassword, setResetPassword] = useState('');
   const [resetError, setResetError] = useState('');
   const [resetting, setResetting] = useState(false);
+  const tabCacheRef = useRef<Map<string, Envelope<unknown>>>(new Map());
   const [showBoardroom, setShowBoardroom] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [zuluNow, setZuluNow] = useState(() => new Date().toISOString().slice(11, 19) + 'Z');
@@ -210,27 +211,23 @@ export default function App() {
   async function refreshOccSnapshot() {
     if (!token) return;
     try {
-      const [fl, ap, tb, rd, clk] = await Promise.all([
-        apiFetch<Envelope<{ flights: OccSnapshot['flights'] }>>('/public/flights/search'),
-        apiFetch<Envelope<{ state: { enabled: boolean; totalMlBookings: number; recentAgentLogs: OccSnapshot['recentLogs'] }; pendingCount: number }>>('/autopilot/status'),
-        apiFetch<Envelope<{ balanced: boolean; highlights: { cashReceivedBalanceINR: number } }>>('/ledger/trial-balance'),
-        apiFetch<Envelope<{ gate: { passed: boolean; blockers: string[] } }>>('/readiness'),
-        apiFetch<Envelope<{ simTime: string; realWallTime: string; mode: string }>>('/sim-clock'),
-      ]);
+      const snap = await apiFetch<
+        Envelope<OccSnapshot & { simClock: { simTime: string; realWallTime: string; mode: string } }>
+      >('/occ/snapshot');
       setOcc({
-        flights: fl.data.flights,
-        pendingInboxCount: ap.data.pendingCount,
-        mlBookings: ap.data.state.totalMlBookings,
-        autopilotEnabled: ap.data.state.enabled,
-        cashINR: tb.data.highlights.cashReceivedBalanceINR,
-        balanced: tb.data.balanced,
-        gatePassed: rd.data.gate.passed,
-        gateBlockers: rd.data.gate.blockers.length,
-        recentLogs: ap.data.state.recentAgentLogs.slice(0, 6),
+        flights: snap.data.flights,
+        pendingInboxCount: snap.data.pendingInboxCount,
+        mlBookings: snap.data.mlBookings,
+        autopilotEnabled: snap.data.autopilotEnabled,
+        cashINR: snap.data.cashINR,
+        balanced: snap.data.balanced,
+        gatePassed: snap.data.gatePassed,
+        gateBlockers: snap.data.gateBlockers,
+        recentLogs: snap.data.recentLogs,
       });
-      setSimClock(clk.data);
+      setSimClock(snap.data.simClock);
     } catch {
-      // Keep UI responsive if a sub-request hiccups
+      // Keep UI responsive if snapshot request hiccups
     }
   }
 
@@ -264,9 +261,19 @@ export default function App() {
       sources: '/data-sources',
       costs: '/infrastructure-costs',
     };
+    // Instant render from cache while fetching fresh data in background
+    const cached = tabCacheRef.current.get(nextTab);
+    if (cached) setPayload(cached);
+
     try {
-      const [res] = await Promise.all([apiFetch<Envelope<unknown>>(pathMap[nextTab]), refreshOccSnapshot()]);
+      if (nextTab === 'overview') {
+        await refreshOccSnapshot();
+        return;
+      }
+      const res = await apiFetch<Envelope<unknown>>(pathMap[nextTab]);
+      tabCacheRef.current.set(nextTab, res);
       setPayload(res);
+      void refreshOccSnapshot();
     } catch (err) {
       setStatusMsg((err as Error).message);
     }

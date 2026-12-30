@@ -5,6 +5,9 @@ import { BookingOrder, FlightSchedule, ServiceRecoveryCase } from '../models/Com
 import { CrewMember, RosterAssignmentCheck } from '../models/CrewDuty';
 import { SimulationClock } from '../models/SimulationClock';
 import { AuditEvent } from '../models/AuditEvent';
+import { AutopilotState, DecisionInboxItem } from '../models/DecisionInbox';
+import { ReadinessItem } from '../models/Readiness';
+import { computeTrialBalance } from '../core/doubleEntryEngine';
 import { requireAuth, requireRoles, type AuthedRequest } from '../core/rbac';
 import { wrapWithDataLabel } from '../core/dataEnvelope';
 import { recordAuditEvent } from '../core/auditEngine';
@@ -45,6 +48,49 @@ async function getSimTime(): Promise<Date> {
   const clock = await SimulationClock.findOne({ singletonKey: 'GLOBAL_CLOCK' }).select('simTime').lean();
   return clock?.simTime ? new Date(clock.simTime) : new Date();
 }
+
+// Fast single-roundtrip OCC Overview Snapshot (replaces 5 separate requests)
+occDesksRouter.get('/occ/snapshot', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (_req, res) => {
+  const now = new Date();
+  const [flights, apState, pendingInboxCount, tb, readinessItems, clock] = await Promise.all([
+    FlightSchedule.find({ status: { $ne: 'CANCELLED' } })
+      .select('flightNumber originIata destinationIata departureUtc arrivalUtc aircraftRegistration aircraftModel seatsAvailable seatsTotal status')
+      .sort({ departureUtc: 1 })
+      .limit(200)
+      .lean(),
+    AutopilotState.findOne({ singletonKey: 'AUTOPILOT' })
+      .select('enabled totalMlBookings recentAgentLogs')
+      .lean(),
+    DecisionInboxItem.countDocuments({ status: 'PENDING' }),
+    computeTrialBalance(),
+    ReadinessItem.find({ mandatory: true }).select('status evidenceVerified').lean(),
+    SimulationClock.findOne({ singletonKey: 'GLOBAL_CLOCK' }).select('simTime mode').lean(),
+  ]);
+
+  const blockersCount = readinessItems.filter((i) => i.status !== 'APPROVED' || !i.evidenceVerified).length;
+
+  res.json(
+    wrapWithDataLabel(
+      {
+        flights,
+        pendingInboxCount,
+        mlBookings: apState?.totalMlBookings ?? 0,
+        autopilotEnabled: apState?.enabled ?? false,
+        cashINR: tb.highlights.cashReceivedBalanceINR,
+        balanced: tb.balanced,
+        gatePassed: blockersCount === 0 && readinessItems.length > 0,
+        gateBlockers: blockersCount,
+        recentLogs: (apState?.recentAgentLogs ?? []).slice(0, 6),
+        simClock: {
+          simTime: (clock?.simTime ?? now).toISOString(),
+          realWallTime: now.toISOString(),
+          mode: clock?.mode ?? 'PAUSED',
+        },
+      },
+      { dataLabel: 'SIMULATED', source: 'occ-snapshot' }
+    )
+  );
+});
 
 // 1. Network control
 occDesksRouter.get('/occ/network', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (_req, res) => {

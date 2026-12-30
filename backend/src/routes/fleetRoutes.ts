@@ -21,63 +21,67 @@ async function getSimTime(): Promise<Date> {
 }
 
 fleetRouter.get('/fleet/aircraft', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (_req, res) => {
-  const simTime = await getSimTime();
-  const tails = await AircraftTail.find().sort({ registration: 1 }).lean();
+  const [simTime, tails, allFlights] = await Promise.all([
+    getSimTime(),
+    AircraftTail.find().sort({ registration: 1 }).lean(),
+    FlightSchedule.find({ status: { $ne: 'CANCELLED' } })
+      .sort({ departureUtc: 1 })
+      .lean(),
+  ]);
 
-  const items = await Promise.all(
-    tails.map(async (tail) => {
-      const flights = await FlightSchedule.find({
-        aircraftRegistration: tail.registration,
-        status: { $ne: 'CANCELLED' },
-      })
-        .sort({ departureUtc: 1 })
-        .lean();
+  const flightsByReg = new Map<string, typeof allFlights>();
+  for (const f of allFlights) {
+    const list = flightsByReg.get(f.aircraftRegistration) ?? [];
+    list.push(f);
+    flightsByReg.set(f.aircraftRegistration, list);
+  }
 
-      const activeFlight = flights.find((f) => {
-        const pos = computeLivePosition(f, simTime);
-        return pos.isAirborne || pos.status === 'BOARDING' || pos.status === 'CHECK_IN' || pos.status === 'TURNAROUND';
-      });
-      const nextFlight = flights.find((f) => new Date(f.estimatedDepartureUtc ?? f.departureUtc) > simTime);
-      const focusFlight = activeFlight ?? nextFlight ?? null;
-      const position = focusFlight ? computeLivePosition(focusFlight, simTime) : null;
-      const photo = getPhotoForModel(tail.modelCode);
+  const items = tails.map((tail) => {
+    const flights = flightsByReg.get(tail.registration) ?? [];
+    const activeFlight = flights.find((f) => {
+      const pos = computeLivePosition(f, simTime);
+      return pos.isAirborne || pos.status === 'BOARDING' || pos.status === 'CHECK_IN' || pos.status === 'TURNAROUND';
+    });
+    const nextFlight = flights.find((f) => new Date(f.estimatedDepartureUtc ?? f.departureUtc) > simTime);
+    const focusFlight = activeFlight ?? nextFlight ?? null;
+    const position = focusFlight ? computeLivePosition(focusFlight, simTime) : null;
+    const photo = getPhotoForModel(tail.modelCode);
 
-      return {
-        registration: tail.registration,
-        modelCode: tail.modelCode,
-        ownership: tail.ownership,
-        operationalStatus: tail.operationalStatus,
-        baseAirportIata: tail.baseAirportIata,
-        photoUrl: photo.path,
-        photoCredit: photo.credit,
-        totalFlightHours: tail.totalFlightHours,
-        totalCycles: tail.totalCycles,
-        ageYears: tail.ageYears,
-        openNoGoDefects: tail.defects.filter((d) => !d.resolved && d.severity === 'NO_GO').length,
-        monthlyLeaseINR: tail.monthlyLeaseINR,
-        purchasePriceINR: tail.purchasePriceINR,
-        currentFlight: activeFlight
-          ? {
-              flightNumber: activeFlight.flightNumber,
-              originIata: activeFlight.originIata,
-              destinationIata: activeFlight.destinationIata,
-              status: position?.status ?? activeFlight.status,
-              minutesToLanding: position?.minutesToLanding ?? 0,
-              delayMinutes: activeFlight.delayMinutes ?? 0,
-            }
-          : null,
-        nextDeparture: nextFlight
-          ? {
-              flightNumber: nextFlight.flightNumber,
-              originIata: nextFlight.originIata,
-              destinationIata: nextFlight.destinationIata,
-              etd: (nextFlight.estimatedDepartureUtc ?? nextFlight.departureUtc).toISOString(),
-            }
-          : null,
-        position,
-      };
-    })
-  );
+    return {
+      registration: tail.registration,
+      modelCode: tail.modelCode,
+      ownership: tail.ownership,
+      operationalStatus: tail.operationalStatus,
+      baseAirportIata: tail.baseAirportIata,
+      photoUrl: photo.path,
+      photoCredit: photo.credit,
+      totalFlightHours: tail.totalFlightHours,
+      totalCycles: tail.totalCycles,
+      ageYears: tail.ageYears,
+      openNoGoDefects: tail.defects.filter((d) => !d.resolved && d.severity === 'NO_GO').length,
+      monthlyLeaseINR: tail.monthlyLeaseINR,
+      purchasePriceINR: tail.purchasePriceINR,
+      currentFlight: activeFlight
+        ? {
+            flightNumber: activeFlight.flightNumber,
+            originIata: activeFlight.originIata,
+            destinationIata: activeFlight.destinationIata,
+            status: position?.status ?? activeFlight.status,
+            minutesToLanding: position?.minutesToLanding ?? 0,
+            delayMinutes: activeFlight.delayMinutes ?? 0,
+          }
+        : null,
+      nextDeparture: nextFlight
+        ? {
+            flightNumber: nextFlight.flightNumber,
+            originIata: nextFlight.originIata,
+            destinationIata: nextFlight.destinationIata,
+            etd: (nextFlight.estimatedDepartureUtc ?? nextFlight.departureUtc).toISOString(),
+          }
+        : null,
+      position,
+    };
+  });
 
   res.json(wrapWithDataLabel({ simTime: simTime.toISOString(), aircraft: items }, { dataLabel: 'SIMULATED', source: 'fleet-lifecycle' }));
 });
