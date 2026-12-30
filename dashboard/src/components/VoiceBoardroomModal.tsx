@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Mic, Volume2, X, Send } from 'lucide-react';
+import { Mic, Volume2, X, Send, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 interface AdvisorReply {
   speaker: string;
@@ -7,22 +7,43 @@ interface AdvisorReply {
   text: string;
 }
 
+interface PlanCard {
+  planId: string;
+  actionType: string;
+  summary: string;
+  steps: string[];
+  warnings: string[];
+  costINR: number;
+  requiresConfirmation: boolean;
+}
+
 const ADVISORS = [
-  { id: 'CFO', name: 'CFO Advisor', role: 'Finance & Cash Runway' },
-  { id: 'CSO', name: 'Chief Safety Officer', role: 'SMS, Airworthiness & Compliance' },
-  { id: 'COO', name: 'COO Advisor', role: 'Network, Slots & Disruptions' },
-  { id: 'ENG', name: 'Head of Engineering', role: 'Maintenance & MEL Control' },
+  { id: 'CFO', name: 'CFO' },
+  { id: 'COO', name: 'COO' },
+  { id: 'CSO', name: 'Safety (CSO)' },
+  { id: 'CHRO', name: 'CHRO' },
+  { id: 'CCO', name: 'CCO' },
+  { id: 'BANK', name: 'Bank' },
 ];
 
-export function VoiceBoardroomModal({ onClose }: { onClose: () => void }) {
+export function VoiceBoardroomModal({
+  onClose,
+  apiFetch,
+}: {
+  onClose: () => void;
+  apiFetch?: <T>(path: string, init?: RequestInit) => Promise<T>;
+}) {
   const [selected, setSelected] = useState<string[]>(['CFO', 'CSO']);
+  const [mode, setMode] = useState<'assistant' | 'meeting'>('assistant');
   const [prompt, setPrompt] = useState('');
   const [listening, setListening] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pendingPlan, setPendingPlan] = useState<PlanCard | null>(null);
   const [transcript, setTranscript] = useState<AdvisorReply[]>([
     {
       speaker: 'Executive Assistant',
-      role: 'Briefing',
-      text: 'MD decides, AI only advises. Select advisors and ask by voice or text. No money, safety release, or launch approval is committed here.',
+      role: 'Live DB-Connected',
+      text: 'I check live fleet, routes, crew, cash, and inbox before proposing any action. Nothing executes until you click Confirm.',
     },
   ]);
 
@@ -35,7 +56,6 @@ export function VoiceBoardroomModal({ onClose }: { onClose: () => void }) {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'en-IN';
-    u.rate = 1.0;
     window.speechSynthesis.speak(u);
   }
 
@@ -58,69 +78,129 @@ export function VoiceBoardroomModal({ onClose }: { onClose: () => void }) {
     rec.start();
   }
 
-  function askBoard(e: React.FormEvent) {
-    e.preventDefault();
-    if (!prompt.trim()) return;
-    const q = prompt.trim();
-    const lower = q.toLowerCase();
-    const responses: AdvisorReply[] = [{ speaker: 'Managing Director', role: 'Decision Maker', text: q }];
-
-    for (const id of selected) {
-      const adv = ADVISORS.find((a) => a.id === id);
-      if (!adv) continue;
-      let reply = 'I do not have verified live data for that specific assumption. Please verify inside the module tab before deciding.';
-      if (id === 'CSO' && (lower.includes('launch') || lower.includes('fly') || lower.includes('aoc') || lower.includes('safety'))) {
-        reply = 'Safety always overrides schedule. Verify all 8 mandatory AOC readiness items with unexpired evidence and confirm zero open NO_GO defects before launch.';
-      } else if (id === 'CFO' && (lower.includes('cash') || lower.includes('cost') || lower.includes('revenue') || lower.includes('ledger'))) {
-        reply = 'Check the Double-Entry Trial Balance: keep ticket cash in Deferred Ticket Revenue (2100) until flown. Only you can authorize loans or POs above limit.';
-      } else if (id === 'COO' && (lower.includes('route') || lower.includes('slot') || lower.includes('delay'))) {
-        reply = 'Confirm both airport slots and bilateral traffic rights before opening any international route. Use the Disruption Recovery Centre to preserve legal passenger duties.';
-      } else if (id === 'ENG' && (lower.includes('plane') || lower.includes('defect') || lower.includes('mel') || lower.includes('check'))) {
-        reply = 'Only a licensed AME may sign a maintenance release-to-service. Never invent MEL/CDL relief without an operator-approved reference document.';
-      }
-      responses.push({ speaker: adv.name, role: adv.role, text: reply });
+  async function loadBriefing() {
+    if (!apiFetch) return;
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ data: { spokenText: string } }>('/assistant/briefing');
+      setTranscript((prev) => [...prev, { speaker: 'Login Briefing', role: 'Live Data', text: res.data.spokenText }]);
+      speakText(res.data.spokenText);
+    } catch (err) {
+      setTranscript((prev) => [...prev, { speaker: 'System', role: 'Error', text: (err as Error).message }]);
+    } finally {
+      setBusy(false);
     }
+  }
 
-    setTranscript((prev) => [...prev, ...responses]);
-    if (responses.length > 1) speakText(responses[1].text);
+  async function confirmPlan() {
+    if (!apiFetch || !pendingPlan) return;
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ data: { executionResult: string } }>('/assistant/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ planId: pendingPlan.planId }),
+      });
+      setTranscript((prev) => [
+        ...prev,
+        { speaker: 'Workflow Executed', role: pendingPlan.planId, text: res.data.executionResult },
+      ]);
+      setPendingPlan(null);
+    } catch (err) {
+      setTranscript((prev) => [...prev, { speaker: 'System', role: 'Error', text: (err as Error).message }]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!prompt.trim() || !apiFetch) return;
+    const q = prompt.trim();
     setPrompt('');
+    setBusy(true);
+    setTranscript((prev) => [...prev, { speaker: 'Managing Director', role: 'Input', text: q }]);
+
+    try {
+      if (mode === 'meeting') {
+        const res = await apiFetch<{ data: { statements: Array<{ speaker: string; role: string; view: string }> } }>('/assistant/meeting', {
+          method: 'POST',
+          body: JSON.stringify({ topic: q, attendees: selected }),
+        });
+        setTranscript((prev) => [
+          ...prev,
+          ...res.data.statements.map((s) => ({ speaker: s.speaker, role: s.role, text: s.view })),
+        ]);
+      } else {
+        const res = await apiFetch<{ data: { reply: string; toolsUsed: string[]; plan?: PlanCard } }>('/assistant/chat', {
+          method: 'POST',
+          body: JSON.stringify({ message: q }),
+        });
+        setTranscript((prev) => [
+          ...prev,
+          { speaker: 'Executive Assistant', role: res.data.toolsUsed.join(', ') || 'Advisory', text: res.data.reply },
+        ]);
+        if (res.data.plan) {
+          setPendingPlan(res.data.plan);
+          speakText(res.data.reply);
+        }
+      }
+    } catch (err) {
+      setTranscript((prev) => [...prev, { speaker: 'System', role: 'Error', text: (err as Error).message }]);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Voice boardroom with AI advisors"
-      style={{ position: 'fixed', inset: 0, background: 'rgba(20,4,17,0.78)', zIndex: 120, display: 'grid', placeItems: 'center', padding: 16 }}
+      aria-label="AI Executive Assistant and Voice Boardroom"
+      style={{ position: 'fixed', inset: 0, background: 'rgba(14,20,24,0.82)', zIndex: 120, display: 'grid', placeItems: 'center', padding: 16 }}
     >
-      <div className="card" style={{ width: '100%', maxWidth: 740, maxHeight: '90vh', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="card" style={{ width: '100%', maxWidth: 780, maxHeight: '92vh', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <h2 style={{ fontSize: 26 }}>Voice Boardroom (Advisory Only)</h2>
+            <h2 style={{ fontSize: 22 }}>AI Executive Assistant &amp; Boardroom</h2>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-              Free browser Web Speech API · MD keeps final click approval on all major actions.
+              Check → Warn → Ask → Confirm → Act. All numbers read live from MongoDB.
             </p>
           </div>
-          <button onClick={onClose} className="btn-outline" aria-label="Close boardroom">
+          <button onClick={onClose} className="btn-outline" aria-label="Close assistant">
             <X size={16} />
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {ADVISORS.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              onClick={() => toggleAdvisor(a.id)}
-              className={selected.includes(a.id) ? 'btn-primary' : 'btn-outline'}
-              style={{ fontSize: 12, padding: '6px 10px' }}
-            >
-              {a.name}
-            </button>
-          ))}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" className={mode === 'assistant' ? 'btn-primary' : 'btn-outline'} style={{ fontSize: 12, padding: '5px 12px' }} onClick={() => setMode('assistant')}>
+            Assistant Chat
+          </button>
+          <button type="button" className={mode === 'meeting' ? 'btn-primary' : 'btn-outline'} style={{ fontSize: 12, padding: '5px 12px' }} onClick={() => setMode('meeting')}>
+            Board Meeting
+          </button>
+          <button type="button" className="btn-outline" style={{ fontSize: 12, padding: '5px 12px' }} disabled={busy} onClick={() => void loadBriefing()}>
+            <Volume2 size={13} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+            Listen to Briefing
+          </button>
         </div>
 
-        <div style={{ flex: 1, minHeight: 220, maxHeight: 340, overflowY: 'auto', display: 'grid', gap: 8, padding: 12, borderRadius: 12, background: 'var(--bg)', border: '1px solid var(--border)' }}>
+        {mode === 'meeting' && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {ADVISORS.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => toggleAdvisor(a.id)}
+                className={selected.includes(a.id) ? 'btn-primary' : 'btn-outline'}
+                style={{ fontSize: 11, padding: '4px 10px' }}
+              >
+                {a.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div style={{ flex: 1, minHeight: 200, maxHeight: 300, overflowY: 'auto', display: 'grid', gap: 8, padding: 12, borderRadius: 12, background: 'var(--bg)', border: '1px solid var(--border)' }}>
           {transcript.map((m, i) => (
             <div key={i} style={{ padding: 10, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
@@ -141,18 +221,45 @@ export function VoiceBoardroomModal({ onClose }: { onClose: () => void }) {
           ))}
         </div>
 
-        <form onSubmit={askBoard} style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="btn-outline" onClick={startVoiceInput} title="Speak your question">
+        {pendingPlan && (
+          <div style={{ padding: 12, borderRadius: 10, background: 'rgba(156,107,25,0.12)', border: '1px solid #9C6B19', display: 'grid', gap: 6, fontSize: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong><AlertTriangle size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />Plan awaiting confirmation: {pendingPlan.planId}</strong>
+              {pendingPlan.costINR > 0 && <span>Est. cost: <strong>₹{pendingPlan.costINR.toLocaleString('en-IN')}</strong></span>}
+            </div>
+            <div>{pendingPlan.summary}</div>
+            {pendingPlan.warnings.length > 0 && (
+              <ul style={{ margin: '2px 0 0 18px', color: 'var(--warning)' }}>
+                {pendingPlan.warnings.map((w, idx) => <li key={idx}>{w}</li>)}
+              </ul>
+            )}
+            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+              <button type="button" className="btn-primary" style={{ fontSize: 12, padding: '6px 12px' }} disabled={busy} onClick={() => void confirmPlan()}>
+                <CheckCircle2 size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} /> Confirm &amp; Execute
+              </button>
+              <button type="button" className="btn-outline" style={{ fontSize: 12, padding: '6px 12px' }} onClick={() => setPendingPlan(null)}>
+                Cancel Plan
+              </button>
+            </div>
+          </div>
+        )}
+
+        <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className="btn-outline" onClick={startVoiceInput} title="Speak your instruction">
             <Mic size={16} color={listening ? '#8F2438' : undefined} />
           </button>
           <input
             className="input"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ask about AOC launch, safety defects, cash/ledger, or slots..."
+            placeholder={
+              mode === 'meeting'
+                ? 'Meeting topic (e.g. Q1 fleet expansion)...'
+                : 'Try: "start Dubai to Singapore via Mumbai", "what is waiting for me", or "stop all routine flights"...'
+            }
           />
-          <button type="submit" className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Send size={14} /> Ask
+          <button type="submit" disabled={busy} className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Send size={14} /> Send
           </button>
         </form>
       </div>

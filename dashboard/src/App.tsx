@@ -423,7 +423,7 @@ export default function App() {
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh' }}>
-      {showBoardroom && <VoiceBoardroomModal onClose={() => setShowBoardroom(false)} />}
+      {showBoardroom && <VoiceBoardroomModal apiFetch={apiFetch} onClose={() => setShowBoardroom(false)} />}
 
       {/* Grouped OCC Navigation Rail */}
       <aside
