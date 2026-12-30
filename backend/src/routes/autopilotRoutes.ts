@@ -6,6 +6,7 @@ import { ApprovalPolicy, ensureApprovalPolicy } from '../models/ApprovalPolicy';
 import { AgentActivityLog, AgentControl } from '../models/AgentActivityLog';
 import { SimulationClock } from '../models/SimulationClock';
 import { ensureAgentControls, runTick } from '../core/tick';
+import { startAirlineDayOne } from '../core/startAirline';
 import { requireAuth, requireRoles, type AuthedRequest } from '../core/rbac';
 import { wrapWithDataLabel } from '../core/dataEnvelope';
 import { ensureAutopilotState, runAutonomousCycle } from '../core/autonomousSimEngine';
@@ -272,4 +273,13 @@ autopilotRouter.patch('/agents/:agentKey', requireAuth, requireRoles('MD'), asyn
   });
 
   res.json(wrapWithDataLabel(existing, { dataLabel: 'MANUAL', source: 'agent-engine' }));
+});
+
+autopilotRouter.post('/airline/start-day-one', requireAuth, requireRoles('MD'), async (req: AuthedRequest, res) => {
+  const result = await startAirlineDayOne({
+    userId: req.user!.userId,
+    role: req.user!.role,
+    fullName: req.user!.fullName,
+  });
+  res.json(wrapWithDataLabel(result, { dataLabel: 'MANUAL', source: 'day1-launch-orchestrator' }));
 });

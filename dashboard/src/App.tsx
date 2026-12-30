@@ -164,6 +164,10 @@ export default function App() {
     steps: Array<{ name: string; agent: string; status: string; message: string }>;
   } | null>(null);
   const [selectedAircraftDetail, setSelectedAircraftDetail] = useState<unknown>(null);
+  const [startupSteps, setStartupSteps] = useState<
+    Array<{ agent: string; department: string; status: string; title: string; detail: string }>
+  >([]);
+  const [startingAirline, setStartingAirline] = useState(false);
   const [showBoardroom, setShowBoardroom] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [zuluNow, setZuluNow] = useState(() => new Date().toISOString().slice(11, 19) + 'Z');
@@ -351,6 +355,25 @@ export default function App() {
       await loadTab('inbox');
     } catch (err) {
       setStatusMsg((err as Error).message);
+    }
+  }
+
+  async function handleStartAirlineDayOne() {
+    setStartingAirline(true);
+    try {
+      const res = await apiFetch<
+        Envelope<{
+          steps: Array<{ agent: string; department: string; status: string; title: string; detail: string }>;
+          tickSummary: { tickId: string; agentsRun: string[] };
+        }>
+      >('/airline/start-day-one', { method: 'POST' });
+      setStartupSteps(res.data.steps);
+      setStatusMsg(`Day-1 Airline Launch activated! ${res.data.tickSummary.agentsRun.length} AI agents running 24/7.`);
+      await loadTab('overview');
+    } catch (err) {
+      setStatusMsg((err as Error).message);
+    } finally {
+      setStartingAirline(false);
     }
   }
 
@@ -588,6 +611,21 @@ export default function App() {
             )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <button
+              className="btn-primary"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                background: 'linear-gradient(180deg, #DFC285 0%, #C8A96A 100%)',
+                borderColor: '#C8A96A',
+                color: '#0A1E1B',
+              }}
+              disabled={startingAirline}
+              onClick={() => void handleStartAirlineDayOne()}
+            >
+              <Plane size={12} /> {startingAirline ? 'Launching...' : 'Start Airline'}
+            </button>
             <button className="btn-outline" onClick={() => void advanceClock('DAY')}>+1D</button>
             <button className="btn-outline" onClick={() => void advanceClock('WEEK')}>+1W</button>
             <button className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }} onClick={() => void runAutopilotCycle()}>
@@ -620,6 +658,41 @@ export default function App() {
                 subtitle={PAGE_SUBTITLES.overview}
                 badge="LIVE DB SYNC"
               />
+
+              {startupSteps.length > 0 && (
+                <section className="card" style={{ borderColor: 'rgba(200,169,106,0.45)', display: 'grid', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div>
+                      <h2 style={{ fontSize: 15, color: 'var(--accent)' }}>Day-1 Airline Startup Checklist</h2>
+                      <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        All specialist AI departments kicked off their launch tasks and 24/7 operations are active.
+                      </p>
+                    </div>
+                    <button className="btn-outline" style={{ fontSize: 11, padding: '4px 10px' }} onClick={() => setStartupSteps([])}>
+                      Dismiss
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+                    {startupSteps.map((s) => (
+                      <div key={s.agent} style={{ padding: 12, borderRadius: 10, background: 'var(--bg)', border: '1px solid var(--border)', display: 'grid', gap: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <strong style={{ fontSize: 12 }}>{s.agent}</strong>
+                          <span
+                            className="badge"
+                            style={{
+                              color: s.status === 'DONE' ? 'var(--success)' : s.status === 'NEEDS_MD_APPROVAL' ? 'var(--warning)' : 'var(--primary)',
+                            }}
+                          >
+                            {s.status === 'DONE' ? '✓ DONE' : s.status === 'NEEDS_MD_APPROVAL' ? 'REVIEW' : 'INFO'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 12, fontWeight: 600 }}>{s.title}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{s.detail}</div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* 5 KPI Cards with Mini Trend Graphs */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
@@ -796,12 +869,6 @@ export default function App() {
               />
                 </>
               )}
-              <details style={{ marginTop: 14 }}>
-                <summary style={{ cursor: 'pointer', fontSize: 11, color: 'var(--text-muted)' }}>Raw API payload</summary>
-                <pre className="mono" style={{ margin: '8px 0 0', padding: 12, borderRadius: 6, background: 'var(--bg)', overflowX: 'auto', fontSize: 11, maxHeight: 320 }}>
-                  {payload ? JSON.stringify(payload, null, 2) : 'Loading...'}
-                </pre>
-              </details>
             </section>
           )}
         </main>

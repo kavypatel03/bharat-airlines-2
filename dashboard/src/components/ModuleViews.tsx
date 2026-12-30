@@ -698,5 +698,75 @@ export function ModuleView({
     );
   }
 
-  return <pre style={{ fontSize: 12 }}>{JSON.stringify(data, null, 2)}</pre>;
+  // Structured visual fallback (no raw JSON dumps)
+  if (Array.isArray(data)) {
+    if (data.length === 0) {
+      return <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No records available yet.</p>;
+    }
+    const cols = Array.from(
+      new Set(data.flatMap((row) => (row && typeof row === 'object' ? Object.keys(row as Record<string, unknown>) : [])))
+    ).slice(0, 8);
+    return (
+      <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 10 }}>
+        <table style={tableStyle}>
+          <thead>
+            <tr>
+              {cols.map((c) => (
+                <th key={c} style={thStyle}>{c.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((row, idx) => {
+              const obj = (row ?? {}) as Record<string, unknown>;
+              return (
+                <tr key={idx}>
+                  {cols.map((c) => {
+                    const v = obj[c];
+                    const display =
+                      v === null || v === undefined
+                        ? '—'
+                        : typeof v === 'boolean'
+                          ? v ? 'Yes' : 'No'
+                          : typeof v === 'object'
+                            ? Array.isArray(v) ? `${v.length} item(s)` : 'Details'
+                            : String(v);
+                    return <td key={c} style={tdStyle}>{display}</td>;
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  if (typeof data === 'object' && data !== null) {
+    const entries = Object.entries(data as Record<string, unknown>);
+    return (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+        {entries.map(([k, v]) => {
+          const display =
+            v === null || v === undefined
+              ? '—'
+              : typeof v === 'boolean'
+                ? v ? 'Yes' : 'No'
+                : typeof v === 'object'
+                  ? Array.isArray(v) ? `${v.length} item(s)` : 'Available'
+                  : String(v);
+          return (
+            <div key={k} style={{ padding: 12, borderRadius: 10, background: 'var(--bg)', border: '1px solid var(--border)' }}>
+              <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                {k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 600, marginTop: 4 }}>{display}</div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  return <p style={{ fontSize: 13 }}>{String(data)}</p>;
 }
