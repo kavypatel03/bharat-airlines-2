@@ -447,7 +447,7 @@ export default function App() {
       <aside
         style={{
           width: 244,
-          background: 'linear-gradient(180deg, #131B22 0%, var(--surface) 100%)',
+          background: 'var(--surface)',
           borderRight: '1px solid var(--border)',
           padding: '16px 12px',
           display: 'flex',
