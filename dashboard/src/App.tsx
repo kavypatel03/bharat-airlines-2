@@ -183,6 +183,13 @@ export default function App() {
       },
     });
     const json = await res.json();
+    if (res.status === 401) {
+      localStorage.removeItem('ba2_md_token');
+      setToken('');
+      setPayload(null);
+      setLoginError('Your session expired. Please sign in again.');
+      throw new Error(json.error || 'Invalid or expired session token.');
+    }
     if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
     return json as T;
   }
