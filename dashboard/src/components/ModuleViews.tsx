@@ -5,6 +5,7 @@ import { RouteNetworkMap } from './RouteNetworkMap';
 type TabKey =
   | 'overview'
   | 'inbox'
+  | 'workflows'
   | 'autopilot'
   | 'flights'
   | 'readiness'
@@ -118,6 +119,59 @@ export function ModuleView({
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const d = data as any;
+
+  if (tab === 'workflows' && Array.isArray(d)) {
+    return (
+      <div style={{ display: 'grid', gap: 12 }}>
+        {d.length === 0 ? (
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No workflow runs recorded yet. Approve an item in the Decision Inbox to trigger a cascade.</p>
+        ) : (
+          d.map((run: any) => (
+            <div key={run.runId} style={{ padding: 16, borderRadius: 12, background: 'var(--bg)', border: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                <div>
+                  <strong>{run.runId}</strong>{' '}
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>· {run.type} · Trigger {run.trigger}</span>
+                </div>
+                <Pill
+                  text={run.overallStatus}
+                  tone={
+                    run.overallStatus === 'COMPLETED'
+                      ? 'green'
+                      : run.overallStatus === 'COMPLETED_WITH_BLOCKERS'
+                        ? 'amber'
+                        : run.overallStatus === 'FAILED'
+                          ? 'red'
+                          : 'gold'
+                  }
+                />
+              </div>
+              {run.routeIdeaCode && (
+                <div style={{ fontSize: 12, color: 'var(--warning)', marginBottom: 8 }}>
+                  Route kept as IDEA: <strong>{run.routeIdeaCode}</strong> (awaiting READY aircraft)
+                </div>
+              )}
+              <div style={{ display: 'grid', gap: 6 }}>
+                {(run.steps ?? []).map((step: any) => (
+                  <div key={step.name} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 }}>
+                    <Pill
+                      text={step.status === 'DONE' ? '✓ DONE' : step.status === 'BLOCKED' ? '⚠ BLOCKED' : step.status}
+                      tone={step.status === 'DONE' ? 'green' : step.status === 'BLOCKED' ? 'amber' : 'red'}
+                    />
+                    <div>
+                      <strong style={{ textTransform: 'uppercase', fontSize: 11 }}>{step.name}</strong>{' '}
+                      <span style={{ color: 'var(--text-muted)' }}>({step.agent})</span>
+                      <div style={{ marginTop: 2 }}>{step.message}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    );
+  }
 
   if (tab === 'inbox' && Array.isArray(d)) {
     return (

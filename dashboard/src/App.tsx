@@ -36,6 +36,7 @@ import {
 type TabKey =
   | 'overview'
   | 'inbox'
+  | 'workflows'
   | 'autopilot'
   | 'flights'
   | 'readiness'
@@ -97,6 +98,7 @@ const NAV_GROUPS: Array<{
     title: 'AI & COMMAND',
     items: [
       { key: 'inbox', label: 'Decision Inbox', icon: <AlertTriangle size={14} /> },
+      { key: 'workflows', label: 'Workflows', icon: <Play size={14} /> },
       { key: 'autopilot', label: '24/7 AI & ML Engine', icon: <Bot size={14} /> },
       { key: 'ai', label: 'AI Governance', icon: <Bot size={14} /> },
     ],
@@ -133,6 +135,12 @@ export default function App() {
   const [occ, setOcc] = useState<OccSnapshot | null>(null);
   const [simClock, setSimClock] = useState<{ simTime: string; realWallTime: string; mode: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState('');
+  const [lastWorkflowRun, setLastWorkflowRun] = useState<{
+    runId: string;
+    type: string;
+    overallStatus: string;
+    steps: Array<{ name: string; agent: string; status: string; message: string }>;
+  } | null>(null);
   const [showBoardroom, setShowBoardroom] = useState(false);
   const [zuluNow, setZuluNow] = useState(() => new Date().toISOString().slice(11, 19) + 'Z');
 
@@ -193,6 +201,7 @@ export default function App() {
     const pathMap: Record<TabKey, string> = {
       overview: '/health',
       inbox: '/inbox',
+      workflows: '/workflows',
       autopilot: '/autopilot/status',
       flights: '/public/flights/search',
       readiness: '/readiness',
@@ -282,11 +291,22 @@ export default function App() {
 
   async function decideInbox(inboxCode: string, decision: 'APPROVED' | 'REJECTED') {
     try {
-      const res = await apiFetch<Envelope<{ executionResult: string }>>(`/inbox/${inboxCode}/decide`, {
+      const res = await apiFetch<
+        Envelope<{
+          executionResult: string;
+          workflowRun?: {
+            runId: string;
+            type: string;
+            overallStatus: string;
+            steps: Array<{ name: string; agent: string; status: string; message: string }>;
+          } | null;
+        }>
+      >(`/inbox/${inboxCode}/decide`, {
         method: 'POST',
         body: JSON.stringify({ decision }),
       });
       setStatusMsg(res.data.executionResult);
+      if (res.data.workflowRun) setLastWorkflowRun(res.data.workflowRun);
       await loadTab('inbox');
     } catch (err) {
       setStatusMsg((err as Error).message);
@@ -561,6 +581,28 @@ export default function App() {
                 <h2 style={{ fontSize: 16 }}>{currentLabel}</h2>
                 {payload?.meta?.dataLabel && <span className="badge">{payload.meta.dataLabel}</span>}
               </div>
+              {tab === 'inbox' && lastWorkflowRun && (
+                <div style={{ marginBottom: 14, padding: 14, borderRadius: 10, background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 13 }}>Workflow Checklist · {lastWorkflowRun.runId} ({lastWorkflowRun.type})</strong>
+                    <span className="badge">{lastWorkflowRun.overallStatus}</span>
+                  </div>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    {lastWorkflowRun.steps.map((s) => (
+                      <div key={s.name} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border)' }}>
+                        <span style={{ fontWeight: 700, minWidth: 74, color: s.status === 'DONE' ? 'var(--success)' : s.status === 'BLOCKED' ? 'var(--warning)' : 'var(--error)' }}>
+                          {s.status === 'DONE' ? '✓ DONE' : s.status === 'BLOCKED' ? '⚠ BLOCKED' : `✕ ${s.status}`}
+                        </span>
+                        <div>
+                          <strong style={{ textTransform: 'uppercase', fontSize: 11 }}>{s.name}</strong>{' '}
+                          <span style={{ color: 'var(--text-muted)' }}>({s.agent})</span>
+                          <div style={{ marginTop: 2 }}>{s.message}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {tab === 'flights' && <PublishFlightPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('flights'); }} />}
               {tab === 'sms' && <HazardReportPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('sms'); }} />}
               {tab === 'airworthiness' && <LogDefectPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('airworthiness'); }} />}

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { AutopilotState, DecisionInboxItem } from '../models/DecisionInbox';
 import { WorkflowRun } from '../models/WorkflowRun';
+import { ApprovalPolicy, ensureApprovalPolicy } from '../models/ApprovalPolicy';
 import { requireAuth, requireRoles, type AuthedRequest } from '../core/rbac';
 import { wrapWithDataLabel } from '../core/dataEnvelope';
 import { ensureAutopilotState, runAutonomousCycle } from '../core/autonomousSimEngine';
@@ -112,4 +113,50 @@ autopilotRouter.get('/workflows/:runId', requireAuth, requireRoles('MD', 'FINANC
     return;
   }
   res.json(wrapWithDataLabel(run, { dataLabel: 'MANUAL', source: 'workflow-engine' }));
+});
+
+autopilotRouter.get('/approval-policy', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (_req, res) => {
+  const policy = await ensureApprovalPolicy();
+  res.json(wrapWithDataLabel(policy, { dataLabel: 'MANUAL', source: 'approval-policy' }));
+});
+
+autopilotRouter.patch('/approval-policy', requireAuth, requireRoles('MD'), async (req: AuthedRequest, res) => {
+  const schema = z.object({
+    requireMdForAircraftBuyLeaseSell: z.boolean().optional(),
+    requireMdForLoans: z.boolean().optional(),
+    requireMdForNewIntlRouteOrHub: z.boolean().optional(),
+    requireMdForPriceStrategyChange: z.boolean().optional(),
+    requireMdForComplianceFlagged: z.boolean().optional(),
+    contractValueLimitINR: z.number().min(0).optional(),
+    expenseLimitINR: z.number().min(0).optional(),
+    hiringPlanHeadcountLimit: z.number().int().min(1).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid approval policy fields.', details: parsed.error.flatten() });
+    return;
+  }
+
+  await ensureApprovalPolicy();
+  const updated = await ApprovalPolicy.findOneAndUpdate(
+    { singletonKey: 'DEFAULT' },
+    { $set: { ...parsed.data, updatedByName: req.user!.fullName } },
+    { returnDocument: 'after' }
+  );
+
+  await recordAuditEvent({
+    actorUserId: req.user!.userId,
+    actorRole: req.user!.role,
+    actorName: req.user!.fullName,
+    module: 'APPROVAL_POLICY',
+    action: 'POLICY_UPDATED',
+    entityType: 'ApprovalPolicy',
+    entityId: 'DEFAULT',
+    reason: 'MD updated autonomous approval thresholds.',
+    outcome: 'SUCCESS',
+    details: parsed.data as Record<string, unknown>,
+    dataLabel: 'MANUAL',
+  });
+
+  res.json(wrapWithDataLabel(updated, { dataLabel: 'MANUAL', source: 'approval-policy' }));
 });

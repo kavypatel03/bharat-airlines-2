@@ -3,6 +3,7 @@ import { AutopilotState, DecisionInboxItem } from '../models/DecisionInbox';
 import { BookingOrder, FlightSchedule } from '../models/Commercial';
 import { AircraftTail } from '../models/Airworthiness';
 import { SimulationClock } from '../models/SimulationClock';
+import { evaluateApprovalRequirement, type PolicyActionCategory } from '../models/ApprovalPolicy';
 import { computeTrialBalance, postJournalEntry } from './doubleEntryEngine';
 
 type Segment = 'STUDENT' | 'FAMILY' | 'CORPORATE' | 'SENIOR' | 'TOURIST' | 'MIGRANT_WORKER';
@@ -36,9 +37,84 @@ function makeSimPnr(): string {
 export async function ensureAutopilotState() {
   return AutopilotState.findOneAndUpdate(
     { singletonKey: 'AUTOPILOT' },
-    { $setOnInsert: { singletonKey: 'AUTOPILOT', enabled: true, cycleCount: 0, totalMlBookings: 0, recentAgentLogs: [] } },
+    { $setOnInsert: { singletonKey: 'AUTOPILOT', enabled: true, cycleCount: 0, totalMlBookings: 0, recentAgentLogs: [], mdUpdates: [] } },
     { upsert: true, returnDocument: 'after' }
   );
+}
+
+/**
+ * Policy-aware router for autonomous agent actions.
+ * Only queues a DecisionInboxItem when ApprovalPolicy requires MD sign-off;
+ * otherwise runs silently and records an MD update.
+ */
+export async function routeActionByPolicy(input: {
+  category: PolicyActionCategory;
+  inboxCode: string;
+  title: string;
+  department: 'FLEET' | 'ROUTES' | 'PRICING' | 'FINANCE' | 'SAFETY' | 'CREW';
+  raisedByAgent: string;
+  summary: string;
+  recommendation: string;
+  actionType?: 'PUBLISH_ROUTE' | 'LEASE_AIRCRAFT' | 'PURCHASE_AIRCRAFT' | 'SAFETY_ALERT' | 'PRICING_REVIEW';
+  actionPayload?: Record<string, unknown>;
+  amountINR?: number;
+  headcount?: number;
+  bestCaseINR?: number;
+  expectedCaseINR?: number;
+  worstCaseINR?: number;
+}): Promise<{ queuedInbox: boolean; reason: string }> {
+  const decision = await evaluateApprovalRequirement({
+    category: input.category,
+    amountINR: input.amountINR,
+    headcount: input.headcount,
+  });
+
+  if (!decision.needsApproval) {
+    await AutopilotState.findOneAndUpdate(
+      { singletonKey: 'AUTOPILOT' },
+      {
+        $setOnInsert: { singletonKey: 'AUTOPILOT', enabled: true, cycleCount: 0, totalMlBookings: 0, recentAgentLogs: [] },
+        $push: {
+          mdUpdates: {
+            $each: [
+              {
+                at: new Date(),
+                source: input.raisedByAgent,
+                severity: 'INFO',
+                title: input.title,
+                message: `${input.summary} (${decision.reason})`,
+                dataLabel: 'SIMULATED',
+              },
+            ],
+            $slice: -50,
+          },
+        },
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
+    return { queuedInbox: false, reason: decision.reason };
+  }
+
+  const exists = await DecisionInboxItem.exists({ inboxCode: input.inboxCode.toUpperCase() });
+  if (!exists && input.actionType) {
+    await DecisionInboxItem.create({
+      inboxCode: input.inboxCode.toUpperCase(),
+      title: input.title,
+      department: input.department,
+      raisedByAgent: input.raisedByAgent,
+      urgency: 'HIGH',
+      summary: input.summary,
+      recommendation: input.recommendation,
+      actionType: input.actionType,
+      actionPayload: input.actionPayload ?? {},
+      bestCaseINR: input.bestCaseINR ?? 0,
+      expectedCaseINR: input.expectedCaseINR ?? 0,
+      worstCaseINR: input.worstCaseINR ?? 0,
+      status: 'PENDING',
+      dataLabel: 'ESTIMATED',
+    });
+  }
+  return { queuedInbox: true, reason: decision.reason };
 }
 
 export async function runAutonomousCycle(): Promise<{
@@ -120,17 +196,17 @@ export async function runAutonomousCycle(): Promise<{
     }
   }
 
-  // 2. AI Route & Network Advisor (NEVER publishes silently — queues MD Inbox card!)
+  // 2. AI Route & Network Advisor (NEVER publishes silently — respects ApprovalPolicy!)
   for (const candidate of SUGGESTED_ROUTES) {
     const existsFlight = await FlightSchedule.findOne({ flightNumber: candidate.flightNumber }).lean();
     const existsInbox = await DecisionInboxItem.findOne({ inboxCode: `INB-RT-${candidate.flightNumber}` }).lean();
     if (!existsFlight && !existsInbox) {
-      await DecisionInboxItem.create({
+      const routed = await routeActionByPolicy({
+        category: 'NEW_INTL_ROUTE_OR_HUB',
         inboxCode: `INB-RT-${candidate.flightNumber}`,
         title: `Open New Route: ${candidate.originIata} → ${candidate.destinationIata} (${candidate.flightNumber})`,
         department: 'ROUTES',
         raisedByAgent: 'AI Route & Network Advisor',
-        urgency: 'HIGH',
         summary: `Strong hub connectivity gap detected on ${candidate.originIata} → ${candidate.destinationIata} using ${candidate.aircraftModel}.`,
         recommendation: `Approve publishing ${candidate.flightNumber} (${candidate.seatsTotal} seats, base ₹${candidate.baseFareINR.toLocaleString('en-IN')}). Once approved, it appears live on Customer Web.`,
         actionType: 'PUBLISH_ROUTE',
@@ -138,31 +214,31 @@ export async function runAutonomousCycle(): Promise<{
         bestCaseINR: candidate.seatsTotal * candidate.baseFareINR * 0.88,
         expectedCaseINR: candidate.seatsTotal * candidate.baseFareINR * 0.72,
         worstCaseINR: candidate.seatsTotal * candidate.baseFareINR * 0.48,
-        status: 'PENDING',
-        dataLabel: 'ESTIMATED',
       });
-      proposalsQueued += 1;
-      newLogs.push({
-        at: new Date(),
-        agentName: 'AI Route Advisor',
-        action: 'DECISION_QUEUED',
-        detail: `Queued route proposal ${candidate.flightNumber} (${candidate.originIata}→${candidate.destinationIata}) in MD Decision Inbox.`,
-        dataLabel: 'ESTIMATED',
-      });
+      if (routed.queuedInbox) {
+        proposalsQueued += 1;
+        newLogs.push({
+          at: new Date(),
+          agentName: 'AI Route Advisor',
+          action: 'DECISION_QUEUED',
+          detail: `Queued route proposal ${candidate.flightNumber} (${candidate.originIata}→${candidate.destinationIata}) in MD Decision Inbox.`,
+          dataLabel: 'ESTIMATED',
+        });
+      }
       break;
     }
   }
 
-  // 3. AI Fleet Advisor (proposes leasing an A350-900 when fleet < 2 — MD decides!)
+  // 3. AI Fleet Advisor (proposes leasing an A350-900 when fleet < 2 — respects ApprovalPolicy!)
   const tailCount = await AircraftTail.countDocuments();
   const fleetInbox = await DecisionInboxItem.findOne({ inboxCode: 'INB-FLT-A350-1' }).lean();
   if (tailCount < 2 && !fleetInbox) {
-    await DecisionInboxItem.create({
+    const routed = await routeActionByPolicy({
+      category: 'LEASE_AIRCRAFT',
       inboxCode: 'INB-FLT-A350-1',
       title: 'Lease Widebody Flagship: Airbus A350-900 (VT-BHB)',
       department: 'FLEET',
       raisedByAgent: 'AI Fleet Advisor',
-      urgency: 'HIGH',
       summary: `Current fleet has ${tailCount} tail(s). International long-haul expansion (LHR/SIN/SYD) requires a composite widebody.`,
       recommendation: 'Approve dry-lease of 1× A350-900 (est. ₹3.5 Cr/month lease + maintenance reserve). Check rated pilots before dispatch.',
       actionType: 'LEASE_AIRCRAFT',
@@ -170,17 +246,17 @@ export async function runAutonomousCycle(): Promise<{
       bestCaseINR: 180_000_000,
       expectedCaseINR: 95_000_000,
       worstCaseINR: -42_000_000,
-      status: 'PENDING',
-      dataLabel: 'ESTIMATED',
     });
-    proposalsQueued += 1;
-    newLogs.push({
-      at: new Date(),
-      agentName: 'AI Fleet Advisor',
-      action: 'DECISION_QUEUED',
-      detail: 'Queued A350-900 (VT-BHB) lease proposal for MD review.',
-      dataLabel: 'ESTIMATED',
-    });
+    if (routed.queuedInbox) {
+      proposalsQueued += 1;
+      newLogs.push({
+        at: new Date(),
+        agentName: 'AI Fleet Advisor',
+        action: 'DECISION_QUEUED',
+        detail: 'Queued A350-900 (VT-BHB) lease proposal for MD review.',
+        dataLabel: 'ESTIMATED',
+      });
+    }
   }
 
   // 4. AI Maintenance Control (MCC) Monitor
