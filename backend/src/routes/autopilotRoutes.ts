@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import bcrypt from 'bcryptjs';
+import { User } from '../models/User';
 import { AutopilotState, DecisionInboxItem } from '../models/DecisionInbox';
 import { WorkflowRun } from '../models/WorkflowRun';
 import { ApprovalPolicy, ensureApprovalPolicy } from '../models/ApprovalPolicy';
 import { AgentActivityLog, AgentControl } from '../models/AgentActivityLog';
 import { SimulationClock } from '../models/SimulationClock';
 import { ensureAgentControls, runTick } from '../core/tick';
-import { startAirlineDayOne } from '../core/startAirline';
+import { resetAirlineToDayZero, startAirlineDayOne } from '../core/startAirline';
 import { requireAuth, requireRoles, type AuthedRequest } from '../core/rbac';
 import { wrapWithDataLabel } from '../core/dataEnvelope';
 import { ensureAutopilotState, runAutonomousCycle } from '../core/autonomousSimEngine';
@@ -282,4 +284,41 @@ autopilotRouter.post('/airline/start-day-one', requireAuth, requireRoles('MD'), 
     fullName: req.user!.fullName,
   });
   res.json(wrapWithDataLabel(result, { dataLabel: 'MANUAL', source: 'day1-launch-orchestrator' }));
+});
+
+autopilotRouter.post('/airline/reset', requireAuth, requireRoles('MD'), async (req: AuthedRequest, res) => {
+  const schema = z.object({
+    confirm: z.literal('RESET'),
+    password: z.string().min(1),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Provide confirm: "RESET" and your MD password.' });
+    return;
+  }
+
+  const mdUser = await User.findById(req.user!.userId).select('passwordHash email role fullName').lean();
+  if (!mdUser || !(await bcrypt.compare(parsed.data.password, mdUser.passwordHash))) {
+    await recordAuditEvent({
+      actorUserId: req.user!.userId,
+      actorRole: req.user!.role,
+      actorName: req.user!.fullName,
+      module: 'AIRLINE_LAUNCH',
+      action: 'AIRLINE_RESET_DENIED',
+      entityType: 'AutopilotState',
+      entityId: 'AUTOPILOT',
+      reason: 'MD password verification failed during Day-0 reset attempt.',
+      outcome: 'BLOCKED',
+      dataLabel: 'MANUAL',
+    });
+    res.status(401).json({ error: 'Invalid MD password. Reset aborted.' });
+    return;
+  }
+
+  const result = await resetAirlineToDayZero({
+    userId: req.user!.userId,
+    role: req.user!.role,
+    fullName: req.user!.fullName,
+  });
+  res.json(wrapWithDataLabel(result, { dataLabel: 'MANUAL', source: 'day0-reset' }));
 });

@@ -168,6 +168,11 @@ export default function App() {
     Array<{ agent: string; department: string; status: string; title: string; detail: string }>
   >([]);
   const [startingAirline, setStartingAirline] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetError, setResetError] = useState('');
+  const [resetting, setResetting] = useState(false);
   const [showBoardroom, setShowBoardroom] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [zuluNow, setZuluNow] = useState(() => new Date().toISOString().slice(11, 19) + 'Z');
@@ -377,6 +382,40 @@ export default function App() {
     }
   }
 
+  async function handleResetAirlineToDayZero(e: React.FormEvent) {
+    e.preventDefault();
+    if (resetConfirmText !== 'RESET') {
+      setResetError('Please type RESET exactly to confirm.');
+      return;
+    }
+    if (!resetPassword) {
+      setResetError('Please enter your MD password.');
+      return;
+    }
+    setResetting(true);
+    setResetError('');
+    try {
+      const res = await apiFetch<Envelope<{ deleted: Record<string, number> }>>('/airline/reset', {
+        method: 'POST',
+        body: JSON.stringify({ confirm: 'RESET', password: resetPassword }),
+      });
+      setStartupSteps([]);
+      setLastWorkflowRun(null);
+      setSelectedAircraftDetail(null);
+      setShowResetModal(false);
+      setResetConfirmText('');
+      setResetPassword('');
+      setStatusMsg(
+        `Airline reset to Day 0 (${res.data.deleted.flights ?? 0} flights, ${res.data.deleted.aircraft ?? 0} aircraft cleared). Click "Start Airline" to begin Day 1.`
+      );
+      await loadTab('overview');
+    } catch (err) {
+      setResetError((err as Error).message);
+    } finally {
+      setResetting(false);
+    }
+  }
+
   async function runAutopilotCycle() {
     try {
       const res = await apiFetch<Envelope<{ cycle: number; mlBookingsCreated: number; proposalsQueued: number }>>('/autopilot/run-cycle', { method: 'POST' });
@@ -516,6 +555,41 @@ export default function App() {
     <div className="occ-shell">
       {showBoardroom && <VoiceBoardroomModal apiFetch={apiFetch} onClose={() => setShowBoardroom(false)} />}
 
+      {showResetModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reset Airline to Day 0"
+          style={{ position: 'fixed', inset: 0, background: 'rgba(5,9,14,0.82)', zIndex: 130, display: 'grid', placeItems: 'center', padding: 16 }}
+        >
+          <form onSubmit={(e) => void handleResetAirlineToDayZero(e)} className="card" style={{ width: '100%', maxWidth: 420, display: 'grid', gap: 12, borderColor: 'rgba(239,68,68,0.45)' }}>
+            <div>
+              <h2 style={{ fontSize: 17, color: 'var(--error)' }}>Reset Airline to Day 0</h2>
+              <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+                Clears operational flights, bookings, aircraft, inbox items, loans, workflows, and agent logs. Your MD account and audit log are preserved.
+              </p>
+            </div>
+            <div>
+              <label className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>TYPE RESET TO CONFIRM</label>
+              <input className="input mono" style={{ marginTop: 4 }} value={resetConfirmText} onChange={(e) => setResetConfirmText(e.target.value)} placeholder="RESET" required />
+            </div>
+            <div>
+              <label className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>MD PASSWORD</label>
+              <input className="input" type="password" style={{ marginTop: 4 }} value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder="Enter MD password" required />
+            </div>
+            {resetError && <div style={{ fontSize: 12, color: 'var(--error)' }}>{resetError}</div>}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" className="btn-outline" onClick={() => { setShowResetModal(false); setResetError(''); setResetPassword(''); setResetConfirmText(''); }}>
+                Cancel
+              </button>
+              <button type="submit" disabled={resetting} style={{ background: 'var(--error)', color: '#fff', border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                {resetting ? 'Verifying...' : 'Confirm Reset'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       <div
         className={`occ-sidebar-backdrop${mobileNavOpen ? ' open' : ''}`}
         onClick={() => setMobileNavOpen(false)}
@@ -633,6 +707,14 @@ export default function App() {
             </button>
             <button className="btn-outline" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }} onClick={() => setShowBoardroom(true)}>
               <Mic size={12} /> Boardroom
+            </button>
+            <button
+              className="btn-outline"
+              style={{ color: 'var(--error)', borderColor: 'rgba(239,68,68,0.35)' }}
+              onClick={() => { setResetError(''); setShowResetModal(true); }}
+              title="Reset operational airline data back to Day 0 (requires MD password)"
+            >
+              Reset Day 0
             </button>
             {tab === 'readiness' && (
               <button className="btn-primary" onClick={() => void tryLaunchCommercialOps()}>

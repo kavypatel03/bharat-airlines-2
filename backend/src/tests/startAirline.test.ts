@@ -64,4 +64,47 @@ describe('Day-1 Start Airline Autonomous Launch Orchestrator', () => {
     expect(await DecisionInboxItem.countDocuments()).toBe(4);
     expect(await HiringJob.countDocuments()).toBe(4);
   });
+
+  it('requires confirm="RESET" AND valid MD password to reset to Day 0, and blocks publishing flights without a READY aircraft', async () => {
+    const badReset = await request(app)
+      .post('/api/v1/airline/reset')
+      .set('Authorization', `Bearer ${mdToken}`)
+      .send({ confirm: 'NOPE', password: env.mdInitialPassword });
+    expect(badReset.status).toBe(400);
+
+    const wrongPwd = await request(app)
+      .post('/api/v1/airline/reset')
+      .set('Authorization', `Bearer ${mdToken}`)
+      .send({ confirm: 'RESET', password: 'wrong-password-123' });
+    expect(wrongPwd.status).toBe(401);
+    expect(await DecisionInboxItem.countDocuments()).toBe(4);
+
+    const reset = await request(app)
+      .post('/api/v1/airline/reset')
+      .set('Authorization', `Bearer ${mdToken}`)
+      .send({ confirm: 'RESET', password: env.mdInitialPassword });
+    expect(reset.status).toBe(200);
+    expect(await DecisionInboxItem.countDocuments()).toBe(0);
+    expect(await Loan.countDocuments()).toBe(0);
+    expect(await HiringJob.countDocuments()).toBe(0);
+
+    // After reset, zero READY aircraft exist -> publishing a flight must be blocked (409)
+    const dep = new Date(Date.now() + 2 * 86_400_000);
+    const arr = new Date(dep.getTime() + 4 * 3_600_000);
+    const blocked = await request(app)
+      .post('/api/v1/flights')
+      .set('Authorization', `Bearer ${mdToken}`)
+      .send({
+        flightNumber: 'BH999',
+        originIata: 'DEL',
+        destinationIata: 'DXB',
+        departureUtc: dep.toISOString(),
+        arrivalUtc: arr.toISOString(),
+        aircraftRegistration: 'VT-NOPE',
+        aircraftModel: 'A350-900',
+        seatsTotal: 280,
+        baseFareINR: 15000,
+      });
+    expect(blocked.status).toBe(409);
+  });
 });

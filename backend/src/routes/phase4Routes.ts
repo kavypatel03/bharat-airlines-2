@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { BookingOrder, FlightSchedule, ServiceRecoveryCase } from '../models/Commercial';
+import { AircraftTail } from '../models/Airworthiness';
 import { SimulationClock } from '../models/SimulationClock';
 import { requireAuth, requireRoles, type AuthedRequest } from '../core/rbac';
 import { idempotencyMiddleware } from '../core/idempotency';
@@ -52,6 +53,29 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
     res.status(400).json({ error: 'Invalid flight schedule details.', details: parsed.error.flatten() });
     return;
   }
+
+  // Enforce real fleet consistency: cannot publish flights without a READY, airworthy aircraft
+  const reqReg = parsed.data.aircraftRegistration.toUpperCase();
+  const tail = await AircraftTail.findOne({ registration: reqReg }).lean();
+  if (!tail) {
+    res.status(409).json({
+      error: `Cannot publish flight: aircraft ${reqReg} is not in your fleet. Click "Start Airline" or approve a lease/purchase first.`,
+    });
+    return;
+  }
+  if (tail.operationalStatus !== 'READY') {
+    res.status(409).json({
+      error: `Cannot publish flight: aircraft ${reqReg} status is ${tail.operationalStatus} (must be READY).`,
+    });
+    return;
+  }
+  if (tail.defects.some((d) => !d.resolved && d.severity === 'NO_GO')) {
+    res.status(409).json({
+      error: `Cannot publish flight: aircraft ${reqReg} has open NO_GO defect(s).`,
+    });
+    return;
+  }
+
   const flight = await FlightSchedule.create({
     ...parsed.data,
     flightNumber: parsed.data.flightNumber.toUpperCase(),

@@ -1,7 +1,11 @@
 import { AutopilotState, DecisionInboxItem } from '../models/DecisionInbox';
 import { SimulationClock } from '../models/SimulationClock';
-import { HiringJob, TrainingPlan } from '../models/CrewDuty';
+import { CrewMember, HiringJob, TrainingPlan } from '../models/CrewDuty';
 import { Loan } from '../models/Loan';
+import { BookingOrder, FlightSchedule, ServiceRecoveryCase } from '../models/Commercial';
+import { AircraftTail } from '../models/Airworthiness';
+import { WorkflowRun } from '../models/WorkflowRun';
+import { AgentActivityLog, AgentControl } from '../models/AgentActivityLog';
 import { computeTrialBalance, postJournalEntry } from './doubleEntryEngine';
 import { scoreLoanApplication } from './bankAgent';
 import { routeActionByPolicy } from './autonomousSimEngine';
@@ -364,6 +368,120 @@ export async function startAirlineDayOne(actor: {
       tickId: tick.tickId,
       agentsRun: tick.agentsRun,
       elapsedSimHours: tick.elapsedSimHours,
+    },
+  };
+}
+
+/**
+ * Resets operational airline data back to Day 0.
+ * Preserves User accounts, ChartAccount, DataSource, FreeTierCost, ApprovalPolicy,
+ * and immutable AuditEvent / JournalEntry history.
+ */
+export async function resetAirlineToDayZero(actor: {
+  userId?: string;
+  role: string;
+  fullName: string;
+}): Promise<{ resetAt: string; deleted: Record<string, number>; simTime: string }> {
+  const now = new Date();
+  const [
+    flights,
+    bookings,
+    cases,
+    aircraft,
+    inbox,
+    workflows,
+    loans,
+    hiring,
+    training,
+    crew,
+    agentLogs,
+    agentControls,
+  ] = await Promise.all([
+    FlightSchedule.deleteMany({}),
+    BookingOrder.deleteMany({}),
+    ServiceRecoveryCase.deleteMany({}),
+    AircraftTail.deleteMany({}),
+    DecisionInboxItem.deleteMany({}),
+    WorkflowRun.deleteMany({}),
+    Loan.deleteMany({}),
+    HiringJob.deleteMany({}),
+    TrainingPlan.deleteMany({}),
+    CrewMember.deleteMany({}),
+    AgentActivityLog.deleteMany({}),
+    AgentControl.deleteMany({}),
+  ]);
+
+  await AutopilotState.findOneAndUpdate(
+    { singletonKey: 'AUTOPILOT' },
+    {
+      $set: {
+        enabled: false,
+        cycleCount: 0,
+        totalMlBookings: 0,
+        lastCycleAt: null,
+        recentAgentLogs: [],
+        mdUpdates: [
+          {
+            at: now,
+            source: 'MD Reset',
+            severity: 'INFO',
+            title: 'Airline Reset to Day 0',
+            message: `Operational state cleared by ${actor.fullName}. Click "Start Airline" to begin Day 1.`,
+            dataLabel: 'MANUAL',
+          },
+        ],
+      },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+
+  await SimulationClock.findOneAndUpdate(
+    { singletonKey: 'GLOBAL_CLOCK' },
+    {
+      $set: {
+        simTime: now,
+        mode: 'PAUSED',
+        speedMultiplier: 1,
+        lastTickAt: now,
+        lastUpdatedWallTime: now,
+        lockOwner: null,
+        lockExpiresAt: null,
+        totalTicks: 0,
+      },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+
+  await recordAuditEvent({
+    actorUserId: actor.userId,
+    actorRole: actor.role,
+    actorName: actor.fullName,
+    module: 'AIRLINE_LAUNCH',
+    action: 'AIRLINE_RESET_TO_DAY_ZERO',
+    entityType: 'AutopilotState',
+    entityId: 'AUTOPILOT',
+    reason: 'MD explicitly reset operational airline state to Day 0.',
+    outcome: 'SUCCESS',
+    dataLabel: 'MANUAL',
+    simDate: now,
+  });
+
+  return {
+    resetAt: now.toISOString(),
+    simTime: now.toISOString(),
+    deleted: {
+      flights: flights.deletedCount ?? 0,
+      bookings: bookings.deletedCount ?? 0,
+      cases: cases.deletedCount ?? 0,
+      aircraft: aircraft.deletedCount ?? 0,
+      inbox: inbox.deletedCount ?? 0,
+      workflows: workflows.deletedCount ?? 0,
+      loans: loans.deletedCount ?? 0,
+      hiring: hiring.deletedCount ?? 0,
+      training: training.deletedCount ?? 0,
+      crew: crew.deletedCount ?? 0,
+      agentLogs: agentLogs.deletedCount ?? 0,
+      agentControls: agentControls.deletedCount ?? 0,
     },
   };
 }
