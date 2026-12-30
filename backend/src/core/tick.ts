@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { SimulationClock } from '../models/SimulationClock';
 import { AgentActivityLog, AgentControl } from '../models/AgentActivityLog';
 import { ALL_AGENTS } from '../agents';
+import { processDueEmis } from './loanEngine';
 
 export interface RunTickOptions {
   /** Optional explicit wall time (defaults to new Date()). */
@@ -125,6 +126,7 @@ export async function runTick(options: RunTickOptions = {}): Promise<RunTickResu
 
   try {
     await ensureAgentControls();
+    await processDueEmis(nextSimTime);
     const controls = await AgentControl.find().lean();
     const controlMap = new Map(controls.map((c) => [c.agentKey, c]));
 

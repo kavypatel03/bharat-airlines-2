@@ -15,6 +15,7 @@ import { phase4Router } from './routes/phase4Routes';
 import { phase5and6Router } from './routes/phase5and6Routes';
 import { autopilotRouter } from './routes/autopilotRoutes';
 import { fleetRouter } from './routes/fleetRoutes';
+import { financeRouter } from './routes/financeRoutes';
 
 export function createApp() {
   const app = express();
@@ -58,6 +59,7 @@ export function createApp() {
   app.use('/api/v1', phase5and6Router);
   app.use('/api/v1', autopilotRouter);
   app.use('/api/v1', fleetRouter);
+  app.use('/api/v1', financeRouter);
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     logger.error({ err }, 'Unhandled backend error');

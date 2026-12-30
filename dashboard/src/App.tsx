@@ -26,6 +26,7 @@ import { RouteNetworkMap } from './components/RouteNetworkMap';
 import { FleetBoard, type FleetAircraftCard } from './components/FleetBoard';
 import { AircraftDetail } from './components/AircraftDetail';
 import { LiveMap, type LiveFlightItem } from './components/LiveMap';
+import { FinanceHistoryPage, LeasesPage, LoansPage } from './components/FinancePages';
 import { apiUrl } from './api';
 import {
   AiGovernanceTestPanel,
@@ -51,6 +52,9 @@ type TabKey =
   | 'stations'
   | 'traffic'
   | 'ledger'
+  | 'loans'
+  | 'leases'
+  | 'finhistory'
   | 'cargo'
   | 'kpis'
   | 'competitors'
@@ -125,6 +129,9 @@ const NAV_GROUPS: Array<{
     title: 'FINANCE & DATA',
     items: [
       { key: 'ledger', label: 'Double-Entry GL', icon: <BookOpen size={14} /> },
+      { key: 'loans', label: 'Loans & EMIs', icon: <IndianRupee size={14} /> },
+      { key: 'leases', label: 'Aircraft Leases', icon: <Plane size={14} /> },
+      { key: 'finhistory', label: 'Finance History', icon: <BookOpen size={14} /> },
       { key: 'kpis', label: 'KPI Library', icon: <BarChart3 size={14} /> },
       { key: 'competitors', label: 'Competitors', icon: <Globe2 size={14} /> },
       { key: 'sources', label: 'Data Sources', icon: <Database size={14} /> },
@@ -223,6 +230,9 @@ export default function App() {
       stations: '/stations',
       traffic: '/traffic-rights',
       ledger: '/ledger/trial-balance',
+      loans: '/finance/loans',
+      leases: '/finance/leases',
+      finhistory: '/finance/history',
       cargo: '/kpis/library',
       kpis: '/kpis/library',
       competitors: '/competitors',
@@ -655,8 +665,24 @@ export default function App() {
                 )
               )}
               {tab === 'livemap' && <LiveMap onRefresh={fetchLiveFlights} />}
+              {tab === 'loans' && (
+                <LoansPage
+                  loans={Array.isArray(payload?.data) ? payload.data : []}
+                  apiFetch={apiFetch}
+                  onRefresh={() => loadTab('loans')}
+                  onMessage={(m) => setStatusMsg(m)}
+                />
+              )}
+              {tab === 'leases' && (
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                <LeasesPage data={(payload?.data as any) ?? {}} />
+              )}
+              {tab === 'finhistory' && (
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                <FinanceHistoryPage token={token} data={(payload?.data as any) ?? {}} />
+              )}
               {tab === 'flights' && <PublishFlightPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('flights'); }} />}
-              {tab !== 'fleet' && tab !== 'livemap' && (
+              {tab !== 'fleet' && tab !== 'livemap' && tab !== 'loans' && tab !== 'leases' && tab !== 'finhistory' && (
                 <>
               {tab === 'sms' && <HazardReportPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('sms'); }} />}
               {tab === 'airworthiness' && <LogDefectPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('airworthiness'); }} />}
