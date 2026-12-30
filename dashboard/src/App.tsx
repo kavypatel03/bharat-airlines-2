@@ -254,16 +254,16 @@ export default function App() {
       loans: '/finance/loans',
       leases: '/finance/leases',
       finhistory: '/finance/history',
-      cargo: '/kpis/library',
+      cargo: '/cargo/bookings',
       kpis: '/kpis/library',
       competitors: '/competitors',
       ai: '/ai-governance',
       sources: '/data-sources',
       costs: '/infrastructure-costs',
     };
-    // Instant render from cache while fetching fresh data in background
+    // Instant render from cache if visited; clear stale previous-tab payload otherwise
     const cached = tabCacheRef.current.get(nextTab);
-    if (cached) setPayload(cached);
+    setPayload(cached ?? null);
 
     try {
       if (nextTab === 'overview') {

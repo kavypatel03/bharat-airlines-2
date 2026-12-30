@@ -379,11 +379,13 @@ export default function App() {
   const isBirthdayMatch = Boolean(birthday && travelDate && birthday.slice(5, 10) === travelDate.slice(5, 10));
   const hotelSaving = hotel.publicPriceINR > hotel.ourPriceINR ? hotel.publicPriceINR - hotel.ourPriceINR : 0;
 
-  async function runSearch(searchOrigin: string, searchDest: string) {
+  async function runSearch(searchOrigin: string, searchDest: string, dateOverride?: string) {
     if (searchOrigin === searchDest) {
       setErrorMsg('Choose two different airports for your journey.');
       return;
     }
+    const activeDate = dateOverride ?? travelDate;
+    if (dateOverride) setTravelDate(dateOverride);
     setBusy(true);
     setErrorMsg('');
     setNoticeMsg('');
@@ -399,7 +401,7 @@ export default function App() {
       const outQs = new URLSearchParams({
         origin: searchOrigin.trim().toUpperCase(),
         destination: searchDest.trim().toUpperCase(),
-        date: travelDate,
+        date: activeDate,
       });
       const outRes = await fetch(apiUrl(`/public/flights/search?${outQs.toString()}`));
       if (!outRes.ok) throw new Error('Unable to reach flight schedule service.');
@@ -464,6 +466,14 @@ export default function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function searchLiveRoute(routeOrigin: string, routeDestination: string) {
+    const match = operatingFlights.find(
+      (f) => f.originIata === routeOrigin && f.destinationIata === routeDestination
+    );
+    const firstDate = match ? formatAirportDay(match.departureUtc, match.originIata) : undefined;
+    void runSearch(routeOrigin, routeDestination, firstDate);
   }
 
   async function handleSearchSubmit(e: React.FormEvent) {
@@ -1031,7 +1041,7 @@ export default function App() {
                 <LiveRouteShortcuts
                   routes={liveRoutePairs}
                   online={backendOnline}
-                  onSelect={(routeOrigin, routeDestination) => void runSearch(routeOrigin, routeDestination)}
+                  onSelect={(routeOrigin, routeDestination) => searchLiveRoute(routeOrigin, routeDestination)}
                 />
               </div>
             </div>
@@ -1051,7 +1061,7 @@ export default function App() {
               <FeaturedDestinations
                 operatingFlights={operatingFlights}
                 reduceMotion={reduceMotion}
-                onBookRoute={(o, d) => void runSearch(o, d)}
+                onBookRoute={(o, d) => searchLiveRoute(o, d)}
               />
             </div>
 
@@ -1261,7 +1271,7 @@ export default function App() {
                 <LiveRouteShortcuts
                   routes={liveRoutePairs}
                   online={backendOnline}
-                  onSelect={(routeOrigin, routeDestination) => void runSearch(routeOrigin, routeDestination)}
+                  onSelect={(routeOrigin, routeDestination) => searchLiveRoute(routeOrigin, routeDestination)}
                 />
               </section>
 

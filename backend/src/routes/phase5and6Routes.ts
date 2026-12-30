@@ -9,6 +9,11 @@ export const phase5and6Router = Router();
 // =========================================================================
 // 3.6 CARGO, MAIL & BELLY-HOLD REVENUE
 // =========================================================================
+phase5and6Router.get('/cargo/bookings', requireAuth, requireRoles('MD', 'STATION_MANAGER', 'FINANCE', 'SAFETY'), async (_req, res) => {
+  const bookings = await CargoBooking.find().sort({ createdAt: -1 }).limit(100).lean();
+  res.json(wrapWithDataLabel(bookings, { dataLabel: 'SIMULATED', source: 'cargo-belly-hold' }));
+});
+
 phase5and6Router.post('/cargo/bookings', requireAuth, requireRoles('MD', 'STATION_MANAGER', 'FINANCE'), async (req, res) => {
   const schema = z.object({
     awbNumber: z.string().min(4),

@@ -635,6 +635,52 @@ export function ModuleView({
     );
   }
 
+  if (tab === 'cargo' && Array.isArray(d)) {
+    return (
+      <div style={{ display: 'grid', gap: 10 }}>
+        {d.length === 0 ? (
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No cargo bookings logged yet. Use the form above to record belly-hold cargo or test the Dangerous Goods gate.</p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={tableStyle}>
+              <thead>
+                <tr>
+                  <th style={thStyle}>AWB</th>
+                  <th style={thStyle}>Flight</th>
+                  <th style={thStyle}>Route</th>
+                  <th style={thStyle}>Category</th>
+                  <th style={thStyle}>Chargeable Wt</th>
+                  <th style={thStyle}>Revenue</th>
+                  <th style={thStyle}>DG Gate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.map((b: any) => (
+                  <tr key={b._id || b.awbNumber}>
+                    <td style={tdStyle} className="mono"><strong>{b.awbNumber}</strong></td>
+                    <td style={tdStyle}>{b.flightNumber}</td>
+                    <td style={tdStyle}>{b.routeCode}</td>
+                    <td style={tdStyle}>{b.category}</td>
+                    <td style={tdStyle} className="mono">{b.chargeableWeightKg} kg</td>
+                    <td style={tdStyle}>{fmtINR(b.revenueINR)}</td>
+                    <td style={tdStyle}>
+                      <Pill text={b.accepted ? 'ACCEPTED' : 'BLOCKED'} tone={b.accepted ? 'green' : 'red'} />
+                      {(b.rejectionReasons ?? []).length > 0 && (
+                        <div style={{ fontSize: 10.5, color: 'var(--error)', marginTop: 3 }}>
+                          {b.rejectionReasons.join(' · ')}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (tab === 'kpis' && Array.isArray(d)) {
     return (
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>

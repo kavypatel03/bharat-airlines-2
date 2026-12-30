@@ -25,6 +25,8 @@ export function LoansPage({
   const [collateralDescription, setCollateralDescription] = useState('Leased aircraft deposit & receivables');
   const [collateralValueINR, setCollateralValueINR] = useState('14000000');
   const [busy, setBusy] = useState(false);
+  const [prepayLoanCode, setPrepayLoanCode] = useState<string | null>(null);
+  const [prepayAmount, setPrepayAmount] = useState('500000');
 
   async function applyLoan(e: React.FormEvent) {
     e.preventDefault();
@@ -59,15 +61,19 @@ export function LoansPage({
     }
   }
 
-  async function prepay(loanCode: string) {
-    const val = window.prompt('Enter early principal repayment amount (INR):', '500000');
-    if (!val || Number(val) <= 0) return;
+  async function submitPrepay(loanCode: string) {
+    const amount = Number(prepayAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      onMessage('Enter a positive repayment amount.');
+      return;
+    }
     try {
       await apiFetch(`/finance/loans/${loanCode}/prepay`, {
         method: 'POST',
-        body: JSON.stringify({ amountINR: Number(val) }),
+        body: JSON.stringify({ amountINR: amount }),
       });
-      onMessage(`Prepaid ₹${Number(val).toLocaleString('en-IN')} on ${loanCode}.`);
+      onMessage(`Prepaid ₹${amount.toLocaleString('en-IN')} on ${loanCode}.`);
+      setPrepayLoanCode(null);
       await onRefresh();
     } catch (err) {
       onMessage((err as Error).message);
@@ -118,9 +124,29 @@ export function LoansPage({
                 </button>
               )}
               {loan.status === 'ACTIVE' && (
-                <button className="btn-outline" style={{ fontSize: 12, padding: '6px 12px' }} onClick={() => void prepay(loan.loanCode)}>
-                  Early Repayment
-                </button>
+                prepayLoanCode === loan.loanCode ? (
+                  <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      className="input mono"
+                      type="number"
+                      min="1"
+                      style={{ width: 140, padding: '5px 8px', fontSize: 12 }}
+                      value={prepayAmount}
+                      onChange={(e) => setPrepayAmount(e.target.value)}
+                      placeholder="Amount INR"
+                    />
+                    <button className="btn-primary" style={{ fontSize: 11.5, padding: '5px 10px' }} onClick={() => void submitPrepay(loan.loanCode)}>
+                      Confirm Prepay
+                    </button>
+                    <button className="btn-outline" style={{ fontSize: 11.5, padding: '5px 10px' }} onClick={() => setPrepayLoanCode(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button className="btn-outline" style={{ fontSize: 12, padding: '6px 12px' }} onClick={() => { setPrepayAmount('500000'); setPrepayLoanCode(loan.loanCode); }}>
+                    Early Repayment
+                  </button>
+                )
               )}
             </div>
             {(loan.scoring?.reasons ?? []).length > 0 && (
