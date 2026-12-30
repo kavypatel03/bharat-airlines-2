@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { AutopilotState, DecisionInboxItem } from '../models/DecisionInbox';
-import { FlightSchedule } from '../models/Commercial';
-import { AircraftTail } from '../models/Airworthiness';
+import { WorkflowRun } from '../models/WorkflowRun';
 import { requireAuth, requireRoles, type AuthedRequest } from '../core/rbac';
 import { wrapWithDataLabel } from '../core/dataEnvelope';
 import { ensureAutopilotState, runAutonomousCycle } from '../core/autonomousSimEngine';
 import { recordAuditEvent } from '../core/auditEngine';
+import { executeWorkflowForDecision } from '../core/workflowEngine';
 
 export const autopilotRouter = Router();
 
@@ -65,74 +65,18 @@ autopilotRouter.post('/inbox/:inboxCode/decide', requireAuth, requireRoles('MD')
   await item.save();
 
   let executionResult = 'Rejected by MD — no action executed.';
+  let workflowRun = null;
+
   if (parsed.data.decision === 'APPROVED') {
-    if (item.actionType === 'PUBLISH_ROUTE') {
-      const p = item.actionPayload as {
-        flightNumber: string;
-        originIata: string;
-        destinationIata: string;
-        aircraftModel: string;
-        seatsTotal: number;
-        baseFareINR: number;
-        durationHrs?: number;
-      };
-      const dep = new Date(Date.now() + 9 * 86_400_000);
-      const arr = new Date(dep.getTime() + (p.durationHrs ?? 5) * 3_600_000);
-      await FlightSchedule.updateOne(
-        { flightNumber: p.flightNumber },
-        {
-          $setOnInsert: {
-            flightNumber: p.flightNumber,
-            originIata: p.originIata,
-            destinationIata: p.destinationIata,
-            departureUtc: dep,
-            arrivalUtc: arr,
-            aircraftRegistration: 'VT-BHA',
-            aircraftModel: p.aircraftModel,
-            seatsTotal: p.seatsTotal,
-            seatsAvailable: p.seatsTotal,
-            baseFareINR: p.baseFareINR,
-            gstRatePct: 5,
-            status: 'SCHEDULED',
-            dataLabel: 'MANUAL',
-          },
-        },
-        { upsert: true }
-      );
-      executionResult = `Published live route ${p.flightNumber} (${p.originIata} → ${p.destinationIata}) to Customer Web!`;
-    } else if (item.actionType === 'LEASE_AIRCRAFT') {
-      const p = item.actionPayload as { registration: string; modelCode: string; maintenanceReserveINR: number };
-      await AircraftTail.updateOne(
-        { registration: p.registration },
-        {
-          $setOnInsert: {
-            registration: p.registration,
-            modelCode: p.modelCode,
-            totalFlightHours: 0,
-            totalCycles: 0,
-            ageYears: 0.1,
-            nextInspectionDueAt: new Date(Date.now() + 180 * 86_400_000),
-            maintenanceReserveINR: p.maintenanceReserveINR,
-            engineHealthEstimate: { oilConsumptionStatus: 'NORMAL', vibrationTrend: 'STABLE', estimatedNextShopVisitHours: 20000, dataLabel: 'ESTIMATED' },
-            defects: [],
-            releaseRecords: [
-              {
-                releaseId: `REL-${p.registration}-01`,
-                engineerName: 'Chief Engineer (Lease Delivery)',
-                licenceNumber: 'DGCA-AME-DELIVERY',
-                inspectionType: 'DAILY',
-                validUntil: new Date(Date.now() + 7 * 86_400_000),
-                signedAt: new Date(),
-              },
-            ],
-            lifeLimitedParts: [],
-            dataLabel: 'MANUAL',
-          },
-        },
-        { upsert: true }
-      );
-      executionResult = `Leased and inducted ${p.modelCode} (${p.registration}) into Airworthiness fleet!`;
-    }
+    const result = await executeWorkflowForDecision(item, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+      fullName: req.user!.fullName,
+    });
+    workflowRun = result.workflowRun;
+    executionResult = result.executionResult;
+    item.workflowRunId = workflowRun.runId;
+    await item.save();
   }
 
   await recordAuditEvent({
@@ -144,9 +88,28 @@ autopilotRouter.post('/inbox/:inboxCode/decide', requireAuth, requireRoles('MD')
     entityType: 'DecisionInboxItem',
     entityId: item.inboxCode,
     reason: executionResult,
-    outcome: 'SUCCESS',
+    outcome: workflowRun?.overallStatus === 'COMPLETED_WITH_BLOCKERS' ? 'BLOCKED' : 'SUCCESS',
     dataLabel: 'MANUAL',
   });
 
-  res.json(wrapWithDataLabel({ item, executionResult }, { dataLabel: 'MANUAL', source: 'md-decision-inbox' }));
+  res.json(
+    wrapWithDataLabel(
+      { item, workflowRun, executionResult },
+      { dataLabel: 'MANUAL', source: 'md-decision-inbox' }
+    )
+  );
+});
+
+autopilotRouter.get('/workflows', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (_req, res) => {
+  const runs = await WorkflowRun.find().sort({ createdAt: -1 }).lean();
+  res.json(wrapWithDataLabel(runs, { dataLabel: 'MANUAL', source: 'workflow-engine' }));
+});
+
+autopilotRouter.get('/workflows/:runId', requireAuth, requireRoles('MD', 'FINANCE', 'SAFETY'), async (req, res) => {
+  const run = await WorkflowRun.findOne({ runId: String(req.params.runId).toUpperCase() }).lean();
+  if (!run) {
+    res.status(404).json({ error: 'Workflow run not found.' });
+    return;
+  }
+  res.json(wrapWithDataLabel(run, { dataLabel: 'MANUAL', source: 'workflow-engine' }));
 });

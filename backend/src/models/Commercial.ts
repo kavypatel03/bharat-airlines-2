@@ -1,6 +1,13 @@
 import mongoose, { Schema, type Document } from 'mongoose';
 import { DATA_LABELS, type DataLabel } from './DataSource';
 
+export interface IFareBucket {
+  code: string;
+  cabin: 'ECONOMY' | 'PREMIUM_ECONOMY' | 'BUSINESS';
+  fareINR: number;
+  seatsAllocated: number;
+}
+
 export interface IFlightSchedule extends Document {
   flightNumber: string;
   originIata: string;
@@ -14,8 +21,22 @@ export interface IFlightSchedule extends Document {
   baseFareINR: number;
   gstRatePct: number;
   status: 'SCHEDULED' | 'BOARDING' | 'DEPARTED' | 'ARRIVED' | 'DELAYED' | 'CANCELLED';
+  waitingForCrew?: boolean;
+  slotChecked?: boolean;
+  workflowRunId?: string;
+  fareBuckets?: IFareBucket[];
   dataLabel: DataLabel;
 }
+
+const FareBucketSchema = new Schema<IFareBucket>(
+  {
+    code: { type: String, required: true },
+    cabin: { type: String, enum: ['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS'], required: true },
+    fareINR: { type: Number, required: true, min: 0 },
+    seatsAllocated: { type: Number, required: true, min: 0 },
+  },
+  { _id: false }
+);
 
 const FlightScheduleSchema = new Schema<IFlightSchedule>(
   {
@@ -35,6 +56,10 @@ const FlightScheduleSchema = new Schema<IFlightSchedule>(
       enum: ['SCHEDULED', 'BOARDING', 'DEPARTED', 'ARRIVED', 'DELAYED', 'CANCELLED'],
       default: 'SCHEDULED',
     },
+    waitingForCrew: { type: Boolean, default: false },
+    slotChecked: { type: Boolean, default: false },
+    workflowRunId: { type: String, index: true },
+    fareBuckets: { type: [FareBucketSchema], default: [] },
     dataLabel: { type: String, enum: DATA_LABELS, default: 'SIMULATED' },
   },
   { timestamps: true }

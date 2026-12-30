@@ -28,6 +28,11 @@ export interface IReleaseRecord {
 export interface IAircraftTail extends Document {
   registration: string;
   modelCode: string;
+  ownership: 'LEASED' | 'PURCHASED';
+  operationalStatus: 'IN_PREPARATION' | 'READY' | 'GROUNDED' | 'RETIRED';
+  baseAirportIata: string;
+  monthlyLeaseINR: number;
+  purchasePriceINR: number;
   totalFlightHours: number;
   totalCycles: number;
   ageYears: number;
@@ -54,6 +59,11 @@ const AircraftTailSchema = new Schema<IAircraftTail>(
   {
     registration: { type: String, required: true, unique: true, uppercase: true, trim: true },
     modelCode: { type: String, required: true },
+    ownership: { type: String, enum: ['LEASED', 'PURCHASED'], default: 'LEASED' },
+    operationalStatus: { type: String, enum: ['IN_PREPARATION', 'READY', 'GROUNDED', 'RETIRED'], default: 'READY' },
+    baseAirportIata: { type: String, uppercase: true, trim: true, default: 'DEL' },
+    monthlyLeaseINR: { type: Number, default: 0, min: 0 },
+    purchasePriceINR: { type: Number, default: 0, min: 0 },
     totalFlightHours: { type: Number, default: 0, min: 0 },
     totalCycles: { type: Number, default: 0, min: 0 },
     ageYears: { type: Number, default: 0, min: 0 },

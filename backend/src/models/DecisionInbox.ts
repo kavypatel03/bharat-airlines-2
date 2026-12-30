@@ -9,12 +9,13 @@ export interface IDecisionInboxItem extends Document {
   urgency: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
   summary: string;
   recommendation: string;
-  actionType: 'PUBLISH_ROUTE' | 'LEASE_AIRCRAFT' | 'SAFETY_ALERT' | 'PRICING_REVIEW';
+  actionType: 'PUBLISH_ROUTE' | 'LEASE_AIRCRAFT' | 'PURCHASE_AIRCRAFT' | 'SAFETY_ALERT' | 'PRICING_REVIEW';
   actionPayload: Record<string, unknown>;
   bestCaseINR: number;
   expectedCaseINR: number;
   worstCaseINR: number;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  workflowRunId?: string;
   decidedByName?: string;
   decidedAt?: Date;
   dataLabel: DataLabel;
@@ -29,12 +30,17 @@ const DecisionInboxSchema = new Schema<IDecisionInboxItem>(
     urgency: { type: String, enum: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'], default: 'MEDIUM' },
     summary: { type: String, required: true },
     recommendation: { type: String, required: true },
-    actionType: { type: String, enum: ['PUBLISH_ROUTE', 'LEASE_AIRCRAFT', 'SAFETY_ALERT', 'PRICING_REVIEW'], required: true },
+    actionType: {
+      type: String,
+      enum: ['PUBLISH_ROUTE', 'LEASE_AIRCRAFT', 'PURCHASE_AIRCRAFT', 'SAFETY_ALERT', 'PRICING_REVIEW'],
+      required: true,
+    },
     actionPayload: { type: Schema.Types.Mixed, default: {} },
     bestCaseINR: { type: Number, default: 0 },
     expectedCaseINR: { type: Number, default: 0 },
     worstCaseINR: { type: Number, default: 0 },
     status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED'], default: 'PENDING', index: true },
+    workflowRunId: { type: String },
     decidedByName: String,
     decidedAt: Date,
     dataLabel: { type: String, enum: DATA_LABELS, default: 'ESTIMATED' },
@@ -43,6 +49,16 @@ const DecisionInboxSchema = new Schema<IDecisionInboxItem>(
 );
 
 export const DecisionInboxItem = mongoose.model<IDecisionInboxItem>('DecisionInboxItem', DecisionInboxSchema);
+
+export interface IMdUpdate {
+  at: Date;
+  source: string;
+  severity: 'INFO' | 'ACTION_REQUIRED' | 'BLOCKED';
+  title: string;
+  message: string;
+  workflowRunId?: string;
+  dataLabel: DataLabel;
+}
 
 export interface IAutopilotState extends Document {
   singletonKey: string;
@@ -57,6 +73,7 @@ export interface IAutopilotState extends Document {
     detail: string;
     dataLabel: DataLabel;
   }>;
+  mdUpdates: IMdUpdate[];
 }
 
 const AutopilotStateSchema = new Schema<IAutopilotState>(
@@ -73,6 +90,17 @@ const AutopilotStateSchema = new Schema<IAutopilotState>(
         action: String,
         detail: String,
         dataLabel: { type: String, enum: DATA_LABELS, default: 'SIMULATED' },
+      },
+    ],
+    mdUpdates: [
+      {
+        at: { type: Date, default: Date.now },
+        source: String,
+        severity: { type: String, enum: ['INFO', 'ACTION_REQUIRED', 'BLOCKED'], default: 'INFO' },
+        title: String,
+        message: String,
+        workflowRunId: String,
+        dataLabel: { type: String, enum: DATA_LABELS, default: 'MANUAL' },
       },
     ],
   },
