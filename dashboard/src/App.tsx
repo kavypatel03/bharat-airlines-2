@@ -27,6 +27,7 @@ import { FleetBoard, type FleetAircraftCard } from './components/FleetBoard';
 import { AircraftDetail } from './components/AircraftDetail';
 import { LiveMap, type LiveFlightItem } from './components/LiveMap';
 import { FinanceHistoryPage, LeasesPage, LoansPage } from './components/FinancePages';
+import { OccDesksView } from './components/OccDesksView';
 import { apiUrl } from './api';
 import {
   AiGovernanceTestPanel,
@@ -44,6 +45,7 @@ type TabKey =
   | 'agents'
   | 'fleet'
   | 'livemap'
+  | 'occdesks'
   | 'autopilot'
   | 'flights'
   | 'readiness'
@@ -102,6 +104,7 @@ const NAV_GROUPS: Array<{
       { key: 'flights', label: 'Flight Watch & Publish', icon: <Plane size={14} /> },
       { key: 'fleet', label: 'Fleet Board', icon: <Plane size={14} /> },
       { key: 'livemap', label: 'Live Map', icon: <Globe2 size={14} /> },
+      { key: 'occdesks', label: 'OCC Desks (12)', icon: <ShieldCheck size={14} /> },
       { key: 'stations', label: 'Stations & Slots', icon: <Building2 size={14} /> },
       { key: 'traffic', label: 'Traffic Rights', icon: <Globe2 size={14} /> },
     ],
@@ -222,6 +225,7 @@ export default function App() {
       agents: '/agents',
       fleet: '/fleet/aircraft',
       livemap: '/flights/live',
+      occdesks: '/occ/network',
       autopilot: '/autopilot/status',
       flights: '/public/flights/search',
       readiness: '/readiness',
@@ -665,6 +669,7 @@ export default function App() {
                 )
               )}
               {tab === 'livemap' && <LiveMap onRefresh={fetchLiveFlights} />}
+              {tab === 'occdesks' && <OccDesksView apiFetch={apiFetch} />}
               {tab === 'loans' && (
                 <LoansPage
                   loans={Array.isArray(payload?.data) ? payload.data : []}
@@ -682,7 +687,7 @@ export default function App() {
                 <FinanceHistoryPage token={token} data={(payload?.data as any) ?? {}} />
               )}
               {tab === 'flights' && <PublishFlightPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('flights'); }} />}
-              {tab !== 'fleet' && tab !== 'livemap' && tab !== 'loans' && tab !== 'leases' && tab !== 'finhistory' && (
+              {tab !== 'fleet' && tab !== 'livemap' && tab !== 'occdesks' && tab !== 'loans' && tab !== 'leases' && tab !== 'finhistory' && (
                 <>
               {tab === 'sms' && <HazardReportPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('sms'); }} />}
               {tab === 'airworthiness' && <LogDefectPanel apiFetch={apiFetch} onDone={(m) => { setStatusMsg(m); void loadTab('airworthiness'); }} />}

@@ -17,6 +17,7 @@ import { autopilotRouter } from './routes/autopilotRoutes';
 import { fleetRouter } from './routes/fleetRoutes';
 import { financeRouter } from './routes/financeRoutes';
 import { assistantRouter } from './routes/assistantRoutes';
+import { occDesksRouter } from './routes/occDesksRoutes';
 
 export function createApp() {
   const app = express();
@@ -62,6 +63,7 @@ export function createApp() {
   app.use('/api/v1', fleetRouter);
   app.use('/api/v1', financeRouter);
   app.use('/api/v1', assistantRouter);
+  app.use('/api/v1', occDesksRouter);
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     logger.error({ err }, 'Unhandled backend error');

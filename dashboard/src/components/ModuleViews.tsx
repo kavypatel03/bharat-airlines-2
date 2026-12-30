@@ -9,6 +9,7 @@ type TabKey =
   | 'agents'
   | 'fleet'
   | 'livemap'
+  | 'occdesks'
   | 'autopilot'
   | 'flights'
   | 'readiness'
