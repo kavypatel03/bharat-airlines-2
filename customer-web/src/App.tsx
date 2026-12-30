@@ -34,6 +34,7 @@ import {
   MEAL_OPTIONS,
   TRANSFER_OPTIONS,
   formatAirportDay,
+  formatAirportIsoDate,
   formatAirportTime,
   formatDuration,
   type FareClass,
@@ -404,8 +405,11 @@ export default function App() {
         date: activeDate,
       });
       const outRes = await fetch(apiUrl(`/public/flights/search?${outQs.toString()}`));
-      if (!outRes.ok) throw new Error('Unable to reach flight schedule service.');
-      const outJson = (await outRes.json()) as { data?: { offers?: FlightOffer[]; flights?: FlightResult[] } };
+      const outJson = (await outRes.json().catch(() => ({}))) as {
+        error?: string;
+        data?: { offers?: FlightOffer[]; flights?: FlightResult[] };
+      };
+      if (!outRes.ok) throw new Error(outJson.error || 'Unable to reach flight schedule service.');
       setFlights(
         Array.isArray(outJson?.data?.offers)
           ? outJson.data.offers
@@ -427,7 +431,7 @@ export default function App() {
       );
 
       if (tripType === 'ROUND_TRIP') {
-        const effectiveReturnDate = returnDate < travelDate ? travelDate : returnDate;
+        const effectiveReturnDate = returnDate < activeDate ? activeDate : returnDate;
         if (effectiveReturnDate !== returnDate) setReturnDate(effectiveReturnDate);
         const retQs = new URLSearchParams({
           origin: searchDest.trim().toUpperCase(),
@@ -435,8 +439,11 @@ export default function App() {
           date: effectiveReturnDate,
         });
         const retRes = await fetch(apiUrl(`/public/flights/search?${retQs.toString()}`));
-        if (!retRes.ok) throw new Error('Unable to check return flight schedule.');
-        const retJson = (await retRes.json()) as { data?: { offers?: FlightOffer[]; flights?: FlightResult[] } };
+        const retJson = (await retRes.json().catch(() => ({}))) as {
+          error?: string;
+          data?: { offers?: FlightOffer[]; flights?: FlightResult[] };
+        };
+        if (!retRes.ok) throw new Error(retJson.error || 'Unable to check return flight schedule.');
         setReturnFlights(
           Array.isArray(retJson?.data?.offers)
             ? retJson.data.offers
@@ -470,9 +477,16 @@ export default function App() {
 
   function searchLiveRoute(routeOrigin: string, routeDestination: string) {
     const match = operatingFlights.find(
-      (f) => f.originIata === routeOrigin && f.destinationIata === routeDestination
+      (f) =>
+        f.originIata === routeOrigin &&
+        f.destinationIata === routeDestination &&
+        f.seatsAvailable > 0 &&
+        new Date(f.departureUtc).getTime() > Date.now()
     );
-    const firstDate = match ? formatAirportDay(match.departureUtc, match.originIata) : undefined;
+    const firstDate = match ? formatAirportIsoDate(match.departureUtc, match.originIata) : undefined;
+    if (firstDate && returnDate < firstDate) {
+      setReturnDate(firstDate);
+    }
     void runSearch(routeOrigin, routeDestination, firstDate);
   }
 

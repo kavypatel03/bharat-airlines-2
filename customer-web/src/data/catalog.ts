@@ -34,6 +34,16 @@ export function formatAirportDay(iso: string, iata: string): string {
   }).format(new Date(iso));
 }
 
+export function formatAirportIsoDate(iso: string, iata: string): string {
+  const tz = AIRPORT_TZ[iata] || 'UTC';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(iso));
+}
+
 export function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
