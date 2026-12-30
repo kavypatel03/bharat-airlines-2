@@ -412,18 +412,25 @@ export default function App() {
 
   if (!token) {
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
-        <form onSubmit={handleLogin} className="card" style={{ width: '100%', maxWidth: 400 }}>
-          <div style={{ textAlign: 'center', marginBottom: 18 }}>
-            <div className="brand-hindi" style={{ fontSize: 34, color: 'var(--accent)', lineHeight: 1.1 }}>भारत</div>
-            <div className="mono" style={{ letterSpacing: '0.28em', fontSize: 10, color: 'var(--text-muted)' }}>OPERATIONS CONTROL CENTER</div>
+      <div className="login-shell">
+        <form onSubmit={handleLogin} className="card" style={{ width: '100%', maxWidth: 420, padding: '28px 26px', borderColor: 'var(--border-strong)' }}>
+          <div style={{ textAlign: 'center', marginBottom: 22 }}>
+            <div style={{ display: 'inline-grid', placeItems: 'center', width: 64, height: 64, borderRadius: 16, background: 'rgba(10, 46, 42, 0.65)', border: '1px solid rgba(200, 169, 106, 0.4)', marginBottom: 10 }}>
+              <span className="brand-hindi" style={{ fontSize: 30, color: 'var(--accent)', lineHeight: 1 }}>भारत</span>
+            </div>
+            <div className="mono" style={{ letterSpacing: '0.28em', fontSize: 10, color: 'var(--primary)', fontWeight: 700 }}>OPERATIONS CONTROL CENTER</div>
+            <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>Sign in with your Managing Director credentials</p>
           </div>
-          <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>MD EMAIL</label>
-          <input className="input" style={{ marginTop: 4, marginBottom: 12 }} value={email} onChange={(e) => setEmail(e.target.value)} />
-          <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>PASSWORD</label>
-          <input className="input" type="password" style={{ marginTop: 4, marginBottom: 14 }} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter password" />
-          {loginError && <p style={{ color: 'var(--error)', fontSize: 12, marginBottom: 10 }}>{loginError}</p>}
-          <button type="submit" className="btn-primary" style={{ width: '100%' }}>Sign In to OCC</button>
+          <label className="mono" style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.08em' }}>MD EMAIL</label>
+          <input className="input" style={{ marginTop: 5, marginBottom: 14 }} value={email} onChange={(e) => setEmail(e.target.value)} />
+          <label className="mono" style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.08em' }}>PASSWORD</label>
+          <input className="input" type="password" style={{ marginTop: 5, marginBottom: 16 }} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter password" />
+          {loginError && (
+            <div style={{ color: 'var(--error)', background: 'var(--error-soft)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 8, padding: '8px 10px', fontSize: 12, marginBottom: 12 }}>
+              {loginError}
+            </div>
+          )}
+          <button type="submit" className="btn-primary" style={{ width: '100%', padding: '10px 14px', fontSize: 13 }}>Sign In to OCC</button>
         </form>
       </div>
     );
@@ -439,53 +446,44 @@ export default function App() {
       {/* Grouped OCC Navigation Rail */}
       <aside
         style={{
-          width: 228,
-          background: 'var(--surface)',
+          width: 244,
+          background: 'linear-gradient(180deg, #131B22 0%, var(--surface) 100%)',
           borderRight: '1px solid var(--border)',
-          padding: '14px 10px',
+          padding: '16px 12px',
           display: 'flex',
           flexDirection: 'column',
-          gap: 14,
+          gap: 16,
           flexShrink: 0,
         }}
       >
-        <div style={{ padding: '4px 8px 10px', borderBottom: '1px solid var(--border)' }}>
-          <div className="brand-hindi" style={{ fontSize: 26, color: 'var(--accent)', lineHeight: 1 }}>भारत</div>
-          <div className="mono" style={{ fontSize: 9, letterSpacing: '0.24em', color: 'var(--text-muted)', marginTop: 2 }}>AIRLINES · OCC 2.0</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 8px 14px', borderBottom: '1px solid var(--border)' }}>
+          <div style={{ width: 38, height: 38, borderRadius: 10, background: 'rgba(10, 46, 42, 0.85)', border: '1px solid rgba(200, 169, 106, 0.45)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+            <span className="brand-hindi" style={{ fontSize: 20, color: 'var(--accent)', lineHeight: 1 }}>भारत</span>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', lineHeight: 1.1 }}>Bharat Airlines</div>
+            <div className="mono" style={{ fontSize: 9, letterSpacing: '0.2em', color: 'var(--primary)', marginTop: 3 }}>OCC COMMAND 2.0</div>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto', flex: 1 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'auto', flex: 1 }}>
           {NAV_GROUPS.map((grp) => (
             <div key={grp.title}>
-              <div className="mono" style={{ fontSize: 9, fontWeight: 700, letterSpacing: '0.12em', color: 'var(--text-muted)', padding: '0 8px 5px' }}>
+              <div className="mono" style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.14em', color: 'var(--text-muted)', padding: '0 10px 6px', opacity: 0.78 }}>
                 {grp.title}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 {grp.items.map((item) => {
                   const active = tab === item.key;
                   return (
                     <button
                       key={item.key}
                       onClick={() => void loadTab(item.key)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        padding: '7px 9px',
-                        borderRadius: 6,
-                        border: active ? '1px solid rgba(56,189,248,0.4)' : '1px solid transparent',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        fontSize: 12,
-                        fontWeight: active ? 700 : 500,
-                        background: active ? 'rgba(56,189,248,0.12)' : 'transparent',
-                        color: active ? 'var(--primary)' : 'var(--text)',
-                      }}
+                      className={`nav-btn${active ? ' active' : ''}`}
                     >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{item.icon}{item.label}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>{item.icon}{item.label}</span>
                       {item.key === 'inbox' && occ && occ.pendingInboxCount > 0 && (
-                        <span className="mono" style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'var(--warning)', color: '#000', fontWeight: 700 }}>
+                        <span className="mono" style={{ fontSize: 10, padding: '1px 6px', borderRadius: 999, background: 'var(--warning)', color: '#0B1014', fontWeight: 800 }}>
                           {occ.pendingInboxCount}
                         </span>
                       )}
@@ -497,11 +495,11 @@ export default function App() {
           ))}
         </div>
 
-        <div style={{ display: 'flex', gap: 6, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
-          <button className="btn-outline" style={{ flex: 1, display: 'grid', placeItems: 'center' }} onClick={() => setLightMode((v) => !v)} title="Toggle Light/Dark">
-            {lightMode ? <Moon size={13} /> : <Sun size={13} />}
+        <div style={{ display: 'flex', gap: 6, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+          <button className="btn-outline" style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }} onClick={() => setLightMode((v) => !v)} title="Toggle Light/Dark">
+            {lightMode ? <Moon size={13} /> : <Sun size={13} />} {lightMode ? 'Dark' : 'Light'}
           </button>
-          <button className="btn-outline" style={{ flex: 1, display: 'grid', placeItems: 'center' }} onClick={logout} title="Sign Out">
+          <button className="btn-outline" style={{ padding: '6px 10px', display: 'grid', placeItems: 'center' }} onClick={logout} title="Sign Out">
             <LogOut size={13} />
           </button>
         </div>
@@ -510,35 +508,24 @@ export default function App() {
       {/* Main Mission-Control Workspace */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         {/* Persistent Top Zulu / OCC Status Toolbar */}
-        <header
-          style={{
-            height: 52,
-            background: 'var(--surface)',
-            borderBottom: '1px solid var(--border)',
-            padding: '0 16px',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 12,
-            flexShrink: 0,
-            overflowX: 'auto',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <strong style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{currentLabel}</strong>
-            <span className="badge mono" style={{ color: 'var(--primary)' }}>UTC {zuluNow}</span>
+        <header className="occ-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <strong style={{ fontSize: 15, whiteSpace: 'nowrap', letterSpacing: '-0.01em' }}>{currentLabel}</strong>
+            <span style={{ width: 1, height: 18, background: 'var(--border)' }} />
+            <span className="badge mono" style={{ color: 'var(--primary)', borderColor: 'rgba(43,179,163,0.32)', background: 'var(--primary-soft)' }}>UTC {zuluNow}</span>
             {simClock && (
-              <span className="badge mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span className="badge mono">
                 <Clock size={11} /> SIM {new Date(simClock.simTime).toISOString().slice(0, 10)}
               </span>
             )}
             {occ && (
               <span className="badge mono" style={{ color: occ.autopilotEnabled ? 'var(--success)' : 'var(--warning)' }}>
-                AI {occ.autopilotEnabled ? '24/7 ON' : 'PAUSED'}
+                <span className={`status-dot${occ.autopilotEnabled ? '' : ' paused'}`} />
+                AI {occ.autopilotEnabled ? '24/7 LIVE' : 'PAUSED'}
               </span>
             )}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
             <button className="btn-outline" onClick={() => void advanceClock('DAY')}>+1D</button>
             <button className="btn-outline" onClick={() => void advanceClock('WEEK')}>+1W</button>
             <button className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }} onClick={() => void runAutopilotCycle()}>
@@ -555,41 +542,47 @@ export default function App() {
           </div>
         </header>
 
-        <main style={{ flex: 1, padding: 14, overflowY: 'auto', display: 'grid', gap: 12, alignContent: 'start' }}>
+        <main style={{ flex: 1, padding: '18px 20px', overflowY: 'auto', display: 'grid', gap: 14, alignContent: 'start' }}>
           {statusMsg && (
-            <div className="card" style={{ padding: '9px 14px', borderColor: 'var(--primary)', fontSize: 12 }}>
-              {statusMsg}
+            <div className="card" style={{ padding: '10px 14px', borderColor: 'rgba(43,179,163,0.45)', background: 'var(--primary-soft)', color: 'var(--text)', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <span>{statusMsg}</span>
+              <button onClick={() => setStatusMsg('')} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 14 }} aria-label="Dismiss message">×</button>
             </div>
           )}
 
           {/* Real Multi-Pane OCC Overview */}
           {tab === 'overview' && (
-            <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'grid', gap: 14 }}>
               {/* Dense KPI Strip */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
-                <div className="card" style={{ padding: 12 }}>
-                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>ACTIVE FLIGHTS</div>
-                  <div className="mono" style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>{occ?.flights.length ?? 0}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 12 }}>
+                <div className="kpi-card" style={{ ['--kpi-color' as string]: 'var(--primary)', cursor: 'pointer' }} onClick={() => void loadTab('livemap')}>
+                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '0.08em' }}>ACTIVE FLIGHTS</div>
+                  <div className="mono" style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>{occ?.flights.length ?? 0}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Open Live Map →</div>
                 </div>
-                <div className="card" style={{ padding: 12 }}>
-                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>ML TICKETS BOOKED</div>
-                  <div className="mono" style={{ fontSize: 22, fontWeight: 700, marginTop: 2, color: 'var(--primary)' }}>{occ?.mlBookings ?? 0}</div>
+                <div className="kpi-card" style={{ ['--kpi-color' as string]: '#38BDF8', cursor: 'pointer' }} onClick={() => void loadTab('agents')}>
+                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '0.08em' }}>ML TICKETS BOOKED</div>
+                  <div className="mono" style={{ fontSize: 24, fontWeight: 700, marginTop: 4, color: '#38BDF8' }}>{occ?.mlBookings ?? 0}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>7 agents active →</div>
                 </div>
-                <div className="card" style={{ padding: 12 }}>
-                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>CASH (DOUBLE-ENTRY)</div>
-                  <div className="mono" style={{ fontSize: 20, fontWeight: 700, marginTop: 2, color: 'var(--success)' }}>
+                <div className="kpi-card" style={{ ['--kpi-color' as string]: 'var(--success)', cursor: 'pointer' }} onClick={() => void loadTab('ledger')}>
+                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '0.08em' }}>CASH (DOUBLE-ENTRY)</div>
+                  <div className="mono" style={{ fontSize: 21, fontWeight: 700, marginTop: 4, color: 'var(--success)' }}>
                     ₹{(occ?.cashINR ?? 0).toLocaleString('en-IN')}
                   </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Trial balance: {occ?.balanced ? 'Balanced' : 'Check'}</div>
                 </div>
-                <div className="card" style={{ padding: 12 }}>
-                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>AOC LAUNCH GATE</div>
-                  <div className="mono" style={{ fontSize: 20, fontWeight: 700, marginTop: 2, color: occ?.gatePassed ? 'var(--success)' : 'var(--error)' }}>
+                <div className="kpi-card" style={{ ['--kpi-color' as string]: occ?.gatePassed ? 'var(--success)' : 'var(--error)', cursor: 'pointer' }} onClick={() => void loadTab('readiness')}>
+                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '0.08em' }}>AOC LAUNCH GATE</div>
+                  <div className="mono" style={{ fontSize: 20, fontWeight: 700, marginTop: 4, color: occ?.gatePassed ? 'var(--success)' : 'var(--error)' }}>
                     {occ?.gatePassed ? 'OPEN' : `BLOCKED (${occ?.gateBlockers ?? 8})`}
                   </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Review checklist →</div>
                 </div>
-                <div className="card" style={{ padding: 12, cursor: 'pointer' }} onClick={() => void loadTab('inbox')}>
-                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>PENDING MD INBOX</div>
-                  <div className="mono" style={{ fontSize: 22, fontWeight: 700, marginTop: 2, color: 'var(--warning)' }}>{occ?.pendingInboxCount ?? 0}</div>
+                <div className="kpi-card" style={{ ['--kpi-color' as string]: 'var(--warning)', cursor: 'pointer' }} onClick={() => void loadTab('inbox')}>
+                  <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '0.08em' }}>PENDING MD INBOX</div>
+                  <div className="mono" style={{ fontSize: 24, fontWeight: 700, marginTop: 4, color: 'var(--warning)' }}>{occ?.pendingInboxCount ?? 0}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Review decisions →</div>
                 </div>
               </div>
 
