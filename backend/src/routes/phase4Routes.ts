@@ -322,6 +322,7 @@ phase4Router.post(
             fullName: z.string().min(2),
             dateOfBirth: z.string().datetime().optional(),
             specialAssistance: z.array(z.string()).default([]),
+            seatNumber: z.string().max(6).optional(),
           })
         )
         .min(1),

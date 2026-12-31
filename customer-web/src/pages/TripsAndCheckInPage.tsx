@@ -16,6 +16,7 @@ export interface SavedTrip {
     arrivalUtc?: string;
   }>;
   cabinClass: string;
+  seatNumber?: string;
   passengerName: string;
   baseFareINR: number;
   taxINR: number;
@@ -113,7 +114,7 @@ export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onC
                     ))}
                   </div>
                   <p style={{ margin: '6px 0', fontSize: 14, color: 'var(--ink-secondary)' }}>
-                    Passenger: <strong>{trip.passengerName}</strong> · Cabin: {trip.cabinClass.replace('_', ' ')}
+                    Passenger: <strong>{trip.passengerName}</strong> · Cabin: {trip.cabinClass.replace('_', ' ')}{trip.seatNumber ? <> · Seat: <strong>{trip.seatNumber}</strong></> : null}
                   </p>
                   <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ink-muted)' }}>
                     Base ₹{trip.baseFareINR.toLocaleString('en-IN')} + GST ₹{trip.taxINR.toLocaleString('en-IN')}

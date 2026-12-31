@@ -21,6 +21,7 @@ import { CustomerToolsSection } from './components/CustomerTools';
 import { FeaturedDestinations } from './components/FeaturedDestinations';
 import { AviationCompassHUD } from './components/AviationCompassHUD';
 import { BrandSplashLoader } from './components/BrandSplashLoader';
+import { SeatSelectionStep } from './components/SeatSelectionStep';
 
 const FlightExperienceModal = lazy(() =>
   import('./components/FlightExperienceModal').then((m) => ({ default: m.FlightExperienceModal }))
@@ -328,9 +329,13 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
 
-  // Selected flight checkout builder
+  // Selected flight checkout builder (guided 4-step wizard!)
   const [selectedFlight, setSelectedFlight] = useState<FlightOffer | null>(null);
   const [selectedReturnFlight, setSelectedReturnFlight] = useState<FlightOffer | null>(null);
+  const [checkoutStep, setCheckoutStep] = useState<'PASSENGER' | 'SEAT' | 'REVIEW'>('PASSENGER');
+  const [selectedSeat, setSelectedSeat] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
+  const pendingReserveRef = useRef(false);
   const [passengerName, setPassengerName] = useState('');
   const [birthday, setBirthday] = useState('');
   const [meal, setMeal] = useState<string>(MEAL_OPTIONS[0]);
@@ -609,9 +614,14 @@ export default function App() {
       setToken(json.token);
       setUserName(json.user.fullName);
       setUserEmail(json.user.email);
-      setPassengerName(json.user.fullName);
+      setPassengerName((prev) => prev.trim() || json.user.fullName);
       setShowAuth(false);
       setNoticeMsg(`Welcome, ${json.user.fullName}.`);
+      // Auto-continue booking right where user left off if they clicked Reserve while signed out!
+      if (pendingReserveRef.current) {
+        pendingReserveRef.current = false;
+        void confirmReservation(json.token, json.user.email, passengerName.trim() || json.user.fullName);
+      }
     } catch (err) {
       setErrorMsg((err as Error).message);
     }
@@ -629,36 +639,56 @@ export default function App() {
     setAssistance((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]));
   }
 
-  async function confirmReservation() {
+  async function confirmReservation(tokenOverride?: string, emailOverride?: string, nameOverride?: string) {
     if (!selectedFlight) return;
+    setCheckoutError('');
     if (tripType === 'ROUND_TRIP' && !selectedReturnFlight) {
-      setErrorMsg('Please select a return flight to complete your Round Trip booking, or switch to One Way.');
+      setCheckoutError('Please select a return flight to complete your Round Trip booking, or switch to One Way.');
       return;
     }
-    if (!token) {
+    const activeName = (nameOverride ?? passengerName).trim() || userName || '';
+    if (activeName.length < 2) {
+      setCheckoutStep('PASSENGER');
+      setCheckoutError('Please enter passenger full name (at least 2 characters) as shown on passport.');
+      return;
+    }
+    const activeToken = tokenOverride ?? token;
+    if (!activeToken) {
+      pendingReserveRef.current = true;
       setShowAuth(true);
-      setNoticeMsg('Please sign in or create an account to confirm your reservation.');
+      setNoticeMsg('Sign in or create an account — your reservation will complete automatically right after.');
       return;
     }
+    const activeEmail = emailOverride ?? (userEmail || 'passenger@bharatairlines.in');
+    const chosenSeat =
+      selectedSeat ||
+      (cabinClass === 'BUSINESS' ? '2K' : cabinClass === 'PREMIUM_ECONOMY' ? '11H' : '21A');
+
     setBusy(true);
     setErrorMsg('');
     setNoticeMsg('');
     try {
-      const paxName = passengerName.trim() || userName || 'Passenger';
       const outRes = await fetch(apiUrl('/bookings'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${activeToken}`,
           'Idempotency-Key': makeIdempotencyKey('book-out'),
         },
         body: JSON.stringify({
           flightScheduleIds: selectedFlight.legs.map((leg) => leg._id),
-          customerEmail: userEmail || 'passenger@bharatairlines.in',
-          passengers: [{ fullName: paxName, specialAssistance: assistance }],
+          customerEmail: activeEmail,
+          passengers: [{ fullName: activeName, specialAssistance: assistance, seatNumber: chosenSeat }],
         }),
       });
       const outJson = await outRes.json();
+      if (outRes.status === 401) {
+        localStorage.removeItem('ba2_cust_token');
+        setToken('');
+        pendingReserveRef.current = true;
+        setShowAuth(true);
+        throw new Error('Your session expired. Please sign in to complete your reservation.');
+      }
       if (!outRes.ok) throw new Error(outJson.error || 'Outbound booking failed.');
 
       const extrasINR = transfer.priceINR + hotel.ourPriceINR;
@@ -670,7 +700,8 @@ export default function App() {
           destinationIata: outJson.data.destinationIata,
           segments: outJson.data.segments,
           cabinClass,
-          passengerName: paxName,
+          seatNumber: chosenSeat,
+          passengerName: activeName,
           baseFareINR: outJson.data.baseFareINR,
           taxINR: outJson.data.taxINR,
           extrasINR,
@@ -690,13 +721,13 @@ export default function App() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${activeToken}`,
             'Idempotency-Key': makeIdempotencyKey('book-ret'),
           },
           body: JSON.stringify({
             flightScheduleIds: selectedReturnFlight.legs.map((leg) => leg._id),
-            customerEmail: userEmail || 'passenger@bharatairlines.in',
-            passengers: [{ fullName: paxName, specialAssistance: assistance }],
+            customerEmail: activeEmail,
+            passengers: [{ fullName: activeName, specialAssistance: assistance, seatNumber: chosenSeat }],
           }),
         });
         const retJson = await retRes.json();
@@ -706,7 +737,7 @@ export default function App() {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
+              Authorization: `Bearer ${activeToken}`,
               'Idempotency-Key': makeIdempotencyKey('rollback-out'),
             },
           });
@@ -719,7 +750,8 @@ export default function App() {
           destinationIata: retJson.data.destinationIata,
           segments: retJson.data.segments,
           cabinClass,
-          passengerName: paxName,
+          seatNumber: chosenSeat,
+          passengerName: activeName,
           baseFareINR: retJson.data.baseFareINR,
           taxINR: retJson.data.taxINR,
           extrasINR: 0,
@@ -734,14 +766,17 @@ export default function App() {
       setTrips((prev) => [...newTrips, ...prev]);
       setSelectedFlight(null);
       setSelectedReturnFlight(null);
+      setCheckoutStep('PASSENGER');
+      setSelectedSeat('');
       setPage('trips');
       void refreshOperatingRoutes();
       setNoticeMsg(
         newTrips.length === 2
-          ? `Round Trip reserved: Outbound ${newTrips[0].pnr} (${newTrips[0].flightNumber}) & Return ${newTrips[1].pnr} (${newTrips[1].flightNumber}). Complete payment on both legs below.`
-          : `Reservation confirmed under reference ${newTrips[0].pnr}. Complete payment below to issue your ticket.`
+          ? `Round Trip reserved: Outbound ${newTrips[0].pnr} (${newTrips[0].flightNumber}) & Return ${newTrips[1].pnr} (${newTrips[1].flightNumber}) · Seat ${chosenSeat}. Complete payment below.`
+          : `Reservation confirmed under reference ${newTrips[0].pnr} · Seat ${chosenSeat}. Complete payment below to issue your ticket.`
       );
     } catch (err) {
+      setCheckoutError((err as Error).message);
       setErrorMsg((err as Error).message);
     } finally {
       setBusy(false);
@@ -1454,92 +1489,190 @@ export default function App() {
                 </section>
               )}
 
-              {/* Checkout Builder */}
+              {/* Guided 4-Step Checkout Wizard (Flights -> Passenger -> 3D Seat Selection -> Review & Pay) */}
               {selectedFlight && (tripType === 'ONE_WAY' || selectedReturnFlight) && (
                 <section className="surface-card" style={{ display: 'grid', gap: 20 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                    <h2 style={{ fontSize: 28 }}>Passenger Details &amp; Add-Ons · {selectedFlight.legs.map((leg) => leg.flightNumber).join(' / ')}</h2>
-                    <button className="btn-outline" onClick={() => setSelectedFlight(null)}>Change Flight</button>
+                  {/* Progress Bar */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, paddingBottom: 14, borderBottom: '1px solid var(--border)' }}>
+                    {[
+                      { key: 'FLIGHTS', label: '1. Flights', done: true, active: false },
+                      { key: 'PASSENGER', label: '2. Passenger Details', done: checkoutStep !== 'PASSENGER', active: checkoutStep === 'PASSENGER' },
+                      { key: 'SEAT', label: '3. 3D Seat Selection', done: checkoutStep === 'REVIEW', active: checkoutStep === 'SEAT' },
+                      { key: 'REVIEW', label: '4. Review & Pay', done: false, active: checkoutStep === 'REVIEW' },
+                    ].map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        onClick={() => {
+                          setCheckoutError('');
+                          if (s.key === 'FLIGHTS') setSelectedFlight(null);
+                          else if (s.key === 'PASSENGER') setCheckoutStep('PASSENGER');
+                          else if (s.key === 'SEAT') {
+                            if ((passengerName.trim() || userName || '').length < 2) {
+                              setCheckoutError('Enter passenger full name before choosing seats.');
+                              setCheckoutStep('PASSENGER');
+                            } else setCheckoutStep('SEAT');
+                          } else if (s.key === 'REVIEW') {
+                            if ((passengerName.trim() || userName || '').length < 2) {
+                              setCheckoutError('Enter passenger full name before reviewing.');
+                              setCheckoutStep('PASSENGER');
+                            } else setCheckoutStep('REVIEW');
+                          }
+                        }}
+                        style={{
+                          padding: '9px 10px',
+                          borderRadius: 10,
+                          border: s.active ? '1.5px solid var(--brand)' : '1px solid var(--border)',
+                          background: s.active ? 'var(--brand)' : s.done ? 'var(--success-bg)' : 'var(--bg-subtle)',
+                          color: s.active ? '#FFFFFF' : s.done ? 'var(--success)' : 'var(--ink-secondary)',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          textAlign: 'center',
+                        }}
+                      >
+                        {s.done ? `✓ ${s.label}` : s.label}
+                      </button>
+                    ))}
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-                    <div>
-                      <label className="field-label">Full Name (as in passport)</label>
-                      <input className="input" value={passengerName} onChange={(e) => setPassengerName(e.target.value)} placeholder="Aarav Patel" required />
-                    </div>
-                    <div>
-                      <label className="field-label">Date of Birth</label>
-                      <input type="date" className="input" value={birthday} onChange={(e) => setBirthday(e.target.value)} />
-                    </div>
-                    <div>
-                      <label className="field-label">Meal Preference</label>
-                      <select className="input" value={meal} onChange={(e) => setMeal(e.target.value)}>
-                        {MEAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
-                      </select>
-                    </div>
-                  </div>
-
-                  {isBirthdayMatch && (
-                    <div style={{ padding: 14, borderRadius: 12, background: 'var(--accent-soft)', border: '1px solid #DECBA2', display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
-                      <Gift size={18} color="var(--accent)" />
-                      <span>Happy Birthday! Your travel date matches your birthday — our cabin crew will note a celebration surprise after passport check.</span>
+                  {checkoutError && (
+                    <div role="alert" style={{ padding: '12px 14px', borderRadius: 10, border: '1px solid var(--danger)', background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13 }}>
+                      {checkoutError}
                     </div>
                   )}
 
-                  <div>
-                    <div className="field-label">Special Assistance (Optional)</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      {ASSISTANCE_OPTIONS.map((opt) => (
-                        <button key={opt} type="button" onClick={() => toggleAssistance(opt)} className={assistance.includes(opt) ? 'btn-primary' : 'btn-outline'} style={{ fontSize: 12, padding: '6px 12px' }}>
-                          {opt}
+                  {checkoutStep === 'PASSENGER' && (
+                    <div style={{ display: 'grid', gap: 18 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                        <h2 style={{ fontSize: 26 }}>Passenger Details &amp; Add-Ons · {selectedFlight.legs.map((leg) => leg.flightNumber).join(' / ')}</h2>
+                        <button type="button" className="btn-outline" onClick={() => setSelectedFlight(null)}>Change Flight</button>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+                        <div>
+                          <label className="field-label">Full Name (as in passport) *</label>
+                          <input className="input" value={passengerName} onChange={(e) => { setPassengerName(e.target.value); setCheckoutError(''); }} placeholder="Aarav Patel" required />
+                        </div>
+                        <div>
+                          <label className="field-label">Date of Birth</label>
+                          <input type="date" className="input" value={birthday} onChange={(e) => setBirthday(e.target.value)} />
+                        </div>
+                        <div>
+                          <label className="field-label">Meal Preference</label>
+                          <select className="input" value={meal} onChange={(e) => setMeal(e.target.value)}>
+                            {MEAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
+                          </select>
+                        </div>
+                      </div>
+
+                      {isBirthdayMatch && (
+                        <div style={{ padding: 14, borderRadius: 12, background: 'var(--accent-soft)', border: '1px solid #DECBA2', display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
+                          <Gift size={18} color="var(--accent)" />
+                          <span>Happy Birthday! Your travel date matches your birthday — our cabin crew will note a celebration surprise after passport check.</span>
+                        </div>
+                      )}
+
+                      <div>
+                        <div className="field-label">Special Assistance (Optional)</div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                          {ASSISTANCE_OPTIONS.map((opt) => (
+                            <button key={opt} type="button" onClick={() => toggleAssistance(opt)} className={assistance.includes(opt) ? 'btn-primary' : 'btn-outline'} style={{ fontSize: 12, padding: '6px 12px' }}>
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
+                        <div style={{ padding: 18, borderRadius: 14, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
+                          <h3 style={{ fontSize: 18, marginBottom: 8 }}>Airport Transfer</h3>
+                          <select className="input" value={transferId} onChange={(e) => setTransferId(e.target.value)}>
+                            {TRANSFER_OPTIONS.map((tr) => <option key={tr.id} value={tr.id}>{tr.label} (+₹{tr.priceINR})</option>)}
+                          </select>
+                          <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 8 }}>{transfer.note}</p>
+                        </div>
+                        <div style={{ padding: 18, borderRadius: 14, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
+                          <h3 style={{ fontSize: 18, marginBottom: 8 }}>Partner Hotel Comparison</h3>
+                          <select className="input" value={hotelId} onChange={(e) => setHotelId(e.target.value)}>
+                            {HOTEL_OPTIONS.map((h) => <option key={h.id} value={h.id}>{h.name} {h.ourPriceINR > 0 ? `(+₹${h.ourPriceINR})` : ''}</option>)}
+                          </select>
+                          {hotel.id !== 'NONE' && (
+                            <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 8 }}>
+                              Public rate: ₹{hotel.publicPriceINR.toLocaleString('en-IN')} · Our rate: <strong>₹{hotel.ourPriceINR.toLocaleString('en-IN')}</strong> (Save ₹{hotelSaving.toLocaleString('en-IN')}). Backup: {hotel.backupName}.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          style={{ padding: '12px 24px' }}
+                          onClick={() => {
+                            const nameToUse = passengerName.trim() || userName || '';
+                            if (nameToUse.length < 2) {
+                              setCheckoutError('Please enter your full name (as in passport) to continue to 3D Seat Selection.');
+                              return;
+                            }
+                            if (!passengerName.trim() && userName) setPassengerName(userName);
+                            setCheckoutError('');
+                            setCheckoutStep('SEAT');
+                          }}
+                        >
+                          Continue to 3D Seat Selection →
                         </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
-                    <div style={{ padding: 18, borderRadius: 14, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
-                      <h3 style={{ fontSize: 20, marginBottom: 8 }}>Airport Transfer</h3>
-                      <select className="input" value={transferId} onChange={(e) => setTransferId(e.target.value)}>
-                        {TRANSFER_OPTIONS.map((tr) => <option key={tr.id} value={tr.id}>{tr.label} (+₹{tr.priceINR})</option>)}
-                      </select>
-                      <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 8 }}>{transfer.note}</p>
-                    </div>
-                    <div style={{ padding: 18, borderRadius: 14, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
-                      <h3 style={{ fontSize: 20, marginBottom: 8 }}>Partner Hotel Comparison</h3>
-                      <select className="input" value={hotelId} onChange={(e) => setHotelId(e.target.value)}>
-                        {HOTEL_OPTIONS.map((h) => <option key={h.id} value={h.id}>{h.name} {h.ourPriceINR > 0 ? `(+₹${h.ourPriceINR})` : ''}</option>)}
-                      </select>
-                      {hotel.id !== 'NONE' && (
-                        <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 8 }}>
-                          Public rate: ₹{hotel.publicPriceINR.toLocaleString('en-IN')} · Our rate: <strong>₹{hotel.ourPriceINR.toLocaleString('en-IN')}</strong> (Save ₹{hotelSaving.toLocaleString('en-IN')}). Backup: {hotel.backupName}.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div style={{ padding: 20, borderRadius: 14, background: 'var(--bg-page)', border: '1px solid var(--border)' }}>
-                    <h3 style={{ fontSize: 22, marginBottom: 10 }}>Fare Summary</h3>
-                    <div style={{ fontSize: 14, display: 'grid', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Outbound ({selectedFlight.legs.map((leg) => leg.flightNumber).join(' / ')})</span><span>₹{selectedFlight.baseFareINR.toLocaleString('en-IN')}</span></div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Outbound Taxes &amp; GST</span><span>₹{selectedFlight.taxINR.toLocaleString('en-IN')}</span></div>
-                      {tripType === 'ROUND_TRIP' && selectedReturnFlight && (
-                        <>
-                          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Return ({selectedReturnFlight.legs.map((leg) => leg.flightNumber).join(' / ')})</span><span>₹{selectedReturnFlight.baseFareINR.toLocaleString('en-IN')}</span></div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Return Taxes &amp; GST</span><span>₹{selectedReturnFlight.taxINR.toLocaleString('en-IN')}</span></div>
-                        </>
-                      )}
-                      {transfer.priceINR > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{transfer.label}</span><span>₹{transfer.priceINR.toLocaleString('en-IN')}</span></div>}
-                      {hotel.ourPriceINR > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{hotel.name}</span><span>₹{hotel.ourPriceINR.toLocaleString('en-IN')}</span></div>}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 6, fontSize: 20, fontWeight: 700, color: 'var(--brand)' }}>
-                        <span>Total Payable ({tripType === 'ROUND_TRIP' ? 'Round Trip' : 'One Way'})</span>
-                        <span>₹{(selectedFlight.totalPriceWithTaxesINR + (tripType === 'ROUND_TRIP' && selectedReturnFlight ? selectedReturnFlight.totalPriceWithTaxesINR : 0) + transfer.priceINR + hotel.ourPriceINR).toLocaleString('en-IN')}</span>
                       </div>
                     </div>
-                    <button className="btn-primary" style={{ marginTop: 16, width: '100%' }} disabled={busy} onClick={() => void confirmReservation()}>
-                      {busy ? 'Reserving Seat...' : 'Reserve Seat & Proceed to Payment'}
-                    </button>
-                  </div>
+                  )}
+
+                  {checkoutStep === 'SEAT' && (
+                    <SeatSelectionStep
+                      cabinClass={cabinClass}
+                      flightNumber={selectedFlight.legs[0].flightNumber}
+                      originIata={selectedFlight.legs[0].originIata}
+                      destinationIata={selectedFlight.legs[selectedFlight.legs.length - 1].destinationIata}
+                      selectedSeat={selectedSeat}
+                      onSelectSeat={setSelectedSeat}
+                      onOpen3DCabin={() => setShowCabinTour(true)}
+                      onBack={() => setCheckoutStep('PASSENGER')}
+                      onContinue={() => setCheckoutStep('REVIEW')}
+                    />
+                  )}
+
+                  {checkoutStep === 'REVIEW' && (
+                    <div style={{ padding: 20, borderRadius: 14, background: 'var(--bg-page)', border: '1px solid var(--border)', display: 'grid', gap: 12 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                        <h3 style={{ fontSize: 22, margin: 0 }}>Review &amp; Confirm Reservation</h3>
+                        <button type="button" className="btn-outline" style={{ fontSize: 12 }} onClick={() => setCheckoutStep('SEAT')}>
+                          ← Change Seat ({selectedSeat || (cabinClass === 'BUSINESS' ? '2K' : cabinClass === 'PREMIUM_ECONOMY' ? '11H' : '21A')})
+                        </button>
+                      </div>
+                      <div style={{ fontSize: 14, display: 'grid', gap: 7 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Passenger</span><strong>{passengerName.trim() || userName}</strong></div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Selected Cabin &amp; Seat</span><strong>{cabinClass.replace('_', ' ')} · Seat {selectedSeat || (cabinClass === 'BUSINESS' ? '2K' : cabinClass === 'PREMIUM_ECONOMY' ? '11H' : '21A')}</strong></div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Meal Preference</span><span>{meal}</span></div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Outbound ({selectedFlight.legs.map((leg) => leg.flightNumber).join(' / ')})</span><span>₹{selectedFlight.baseFareINR.toLocaleString('en-IN')}</span></div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Outbound Taxes &amp; GST</span><span>₹{selectedFlight.taxINR.toLocaleString('en-IN')}</span></div>
+                        {tripType === 'ROUND_TRIP' && selectedReturnFlight && (
+                          <>
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Return ({selectedReturnFlight.legs.map((leg) => leg.flightNumber).join(' / ')})</span><span>₹{selectedReturnFlight.baseFareINR.toLocaleString('en-IN')}</span></div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Return Taxes &amp; GST</span><span>₹{selectedReturnFlight.taxINR.toLocaleString('en-IN')}</span></div>
+                          </>
+                        )}
+                        {transfer.priceINR > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{transfer.label}</span><span>₹{transfer.priceINR.toLocaleString('en-IN')}</span></div>}
+                        {hotel.ourPriceINR > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{hotel.name}</span><span>₹{hotel.ourPriceINR.toLocaleString('en-IN')}</span></div>}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 6, fontSize: 20, fontWeight: 700, color: 'var(--brand)' }}>
+                          <span>Total Payable ({tripType === 'ROUND_TRIP' ? 'Round Trip' : 'One Way'})</span>
+                          <span>₹{(selectedFlight.totalPriceWithTaxesINR + (tripType === 'ROUND_TRIP' && selectedReturnFlight ? selectedReturnFlight.totalPriceWithTaxesINR : 0) + transfer.priceINR + hotel.ourPriceINR).toLocaleString('en-IN')}</span>
+                        </div>
+                      </div>
+                      <button type="button" className="btn-primary" style={{ width: '100%', padding: '13px 18px', fontSize: 15 }} disabled={busy} onClick={() => void confirmReservation()}>
+                        {busy ? 'Reserving Seat...' : token ? 'Reserve Seat & Proceed to Payment' : 'Sign In & Reserve Seat'}
+                      </button>
+                    </div>
+                  )}
                 </section>
               )}
             </div>

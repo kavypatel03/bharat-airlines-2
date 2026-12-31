@@ -121,6 +121,7 @@ export interface IBookingOrder extends Document {
     fullName: string;
     dateOfBirth?: Date;
     specialAssistance?: string[];
+    seatNumber?: string;
   }>;
   seatCount: number;
   baseFareINR: number;
@@ -162,6 +163,7 @@ const BookingOrderSchema = new Schema<IBookingOrder>(
         fullName: { type: String, required: true },
         dateOfBirth: Date,
         specialAssistance: { type: [String], default: [] },
+        seatNumber: { type: String, trim: true, uppercase: true },
       },
     ],
     seatCount: { type: Number, required: true, min: 1 },
