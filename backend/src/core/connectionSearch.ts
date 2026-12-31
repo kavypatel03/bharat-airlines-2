@@ -15,6 +15,7 @@ export const AIRPORT_TZ: Record<string, string> = {
   DXB: 'Asia/Dubai',
   SIN: 'Asia/Singapore',
   LHR: 'Europe/London',
+  CDG: 'Europe/Paris',
   FRA: 'Europe/Berlin',
   SYD: 'Australia/Sydney',
 };

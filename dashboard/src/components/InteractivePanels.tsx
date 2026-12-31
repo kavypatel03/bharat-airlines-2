@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 type ApiFn = <T>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -28,6 +28,8 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
   const [flightNumber, setFlightNumber] = useState('BH510');
   const [origin, setOrigin] = useState('BOM');
   const [dest, setDest] = useState('SIN');
+  const [aircraftRegistration, setAircraftRegistration] = useState('');
+  const [fleetOptions, setFleetOptions] = useState<Array<{ registration: string; modelCode: string; operationalStatus: string }>>([]);
   const [model, setModel] = useState('A350-900');
   const [seats, setSeats] = useState(280);
   const [fare, setFare] = useState(18500);
@@ -39,6 +41,21 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
   );
   const [createReturnLeg, setCreateReturnLeg] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void apiFetch<{ data?: { aircraft?: Array<{ registration: string; modelCode: string; operationalStatus: string }> } }>('/fleet/aircraft')
+      .then((res) => {
+        const list = res.data?.aircraft ?? [];
+        setFleetOptions(list);
+        const ready = list.find((a) => a.operationalStatus === 'READY') ?? list[0];
+        if (ready) {
+          setAircraftRegistration(ready.registration);
+          setModel(ready.modelCode);
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -57,7 +74,7 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
           destinationIata: dest,
           departureUtc: dep.toISOString(),
           arrivalUtc: arr.toISOString(),
-          aircraftRegistration: 'VT-BHA',
+          aircraftRegistration: aircraftRegistration || 'VT-BHA',
           aircraftModel: model,
           seatsTotal: Number(seats),
           baseFareINR: Number(fare),
@@ -103,13 +120,32 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
         </div>
         <div><label style={labelStyle}>Arrival (UTC)</label><input className="input" type="datetime-local" value={arrivalUtc} onChange={(e) => setArrivalUtc(e.target.value)} required /></div>
         <div>
-          <label style={labelStyle}>Aircraft</label>
-          <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="A320neo">A320neo</option>
-            <option value="B787-9">B787-9</option>
-            <option value="A350-900">A350-900</option>
-            <option value="B777-300ER">B777-300ER</option>
-          </select>
+          <label style={labelStyle}>Aircraft (Live Fleet)</label>
+          {fleetOptions.length > 0 ? (
+            <select
+              className="input"
+              value={aircraftRegistration}
+              onChange={(e) => {
+                const reg = e.target.value;
+                setAircraftRegistration(reg);
+                const found = fleetOptions.find((a) => a.registration === reg);
+                if (found) setModel(found.modelCode);
+              }}
+            >
+              {fleetOptions.map((a) => (
+                <option key={a.registration} value={a.registration}>
+                  {a.registration} · {a.modelCode} ({a.operationalStatus})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
+              <option value="A320neo">A320neo</option>
+              <option value="B787-9">B787-9</option>
+              <option value="A350-900">A350-900</option>
+              <option value="B777-300ER">B777-300ER</option>
+            </select>
+          )}
         </div>
         <div><label style={labelStyle}>Seats</label><input className="input" type="number" min={10} max={500} value={seats} onChange={(e) => setSeats(Number(e.target.value))} required /></div>
         <div><label style={labelStyle}>Base Fare (₹)</label><input className="input" type="number" min={1000} value={fare} onChange={(e) => setFare(Number(e.target.value))} required /></div>

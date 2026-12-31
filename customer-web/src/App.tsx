@@ -136,7 +136,7 @@ function LiveRouteShortcuts({
         {online ? `${routes.length} live city pairs` : 'Schedule service offline'}
       </span>
       {online &&
-        routes.slice(0, 5).map((flight) => (
+        routes.map((flight) => (
           <button
             key={`${flight.originIata}-${flight.destinationIata}`}
             type="button"
@@ -147,9 +147,6 @@ function LiveRouteShortcuts({
             {flight.originIata} → {flight.destinationIata}
           </button>
         ))}
-      {online && routes.length > 5 && (
-        <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>+{routes.length - 5} more</span>
-      )}
     </div>
   );
 }
@@ -285,6 +282,7 @@ export default function App() {
   // Live routes loaded directly from Command Center backend
   const [operatingFlights, setOperatingFlights] = useState<FlightResult[]>([]);
   const [backendOnline, setBackendOnline] = useState(true);
+  const autoSelectedRouteRef = useRef(false);
 
   // Search
   const [origin, setOrigin] = useState('DEL');
@@ -346,11 +344,30 @@ export default function App() {
 
   async function refreshOperatingRoutes() {
     try {
-      const res = await fetch(apiUrl('/public/flights/search'));
+      const res = await fetch(apiUrl('/public/flights/search?bookableOnly=1'));
       if (!res.ok) throw new Error('offline');
       const json = await res.json();
-      setOperatingFlights(Array.isArray(json?.data?.flights) ? json.data.flights : []);
+      const liveList: FlightResult[] = Array.isArray(json?.data?.flights) ? json.data.flights : [];
+      setOperatingFlights(liveList);
       setBackendOnline(true);
+
+      // Default fresh visitors straight onto a real bookable route & active date (zero empty landing search)
+      if (!autoSelectedRouteRef.current) {
+        const firstLive = liveList.find(
+          (f) =>
+            (!f.status || f.status === 'SCHEDULED' || f.status === 'DELAYED') &&
+            f.seatsAvailable > 0 &&
+            new Date(f.departureUtc).getTime() > Date.now()
+        );
+        if (firstLive) {
+          autoSelectedRouteRef.current = true;
+          const firstDate = formatAirportIsoDate(firstLive.departureUtc, firstLive.originIata);
+          setOrigin(firstLive.originIata);
+          setDestination(firstLive.destinationIata);
+          setTravelDate(firstDate);
+          setReturnDate(firstDate);
+        }
+      }
     } catch {
       setOperatingFlights([]);
       setBackendOnline(false);
@@ -359,6 +376,18 @@ export default function App() {
 
   useEffect(() => {
     void refreshOperatingRoutes();
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshOperatingRoutes();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -383,6 +412,20 @@ export default function App() {
         .map((flight) => [`${flight.originIata}-${flight.destinationIata}`, flight])
     ).values()
   );
+  // Dynamically merge any IATA published in Command Center so every live route is selectable
+  const airportOptions = (() => {
+    const known = new Set<string>(AIRPORTS.map((a) => a.iata));
+    const extras: Array<{ iata: string; city: string; name: string }> = [];
+    for (const f of operatingFlights) {
+      for (const code of [f.originIata, f.destinationIata]) {
+        if (code && !known.has(code)) {
+          known.add(code);
+          extras.push({ iata: code, city: code, name: `${code} Airport` });
+        }
+      }
+    }
+    return [...AIRPORTS, ...extras];
+  })();
   const transfer = TRANSFER_OPTIONS.find((x) => x.id === transferId) ?? TRANSFER_OPTIONS[0];
   const hotel = HOTEL_OPTIONS.find((x) => x.id === hotelId) ?? HOTEL_OPTIONS[0];
   const isBirthdayMatch = Boolean(birthday && travelDate && birthday.slice(5, 10) === travelDate.slice(5, 10));
@@ -1002,7 +1045,7 @@ export default function App() {
                   <div>
                     <label htmlFor="home-origin" className="field-label">From</label>
                     <select id="home-origin" className="input" style={{ height: 44 }} value={origin} onChange={(e) => setOrigin(e.target.value)}>
-                      {AIRPORTS.map((a) => <option key={a.iata} value={a.iata}>{a.iata} — {a.city}</option>)}
+                      {airportOptions.map((a) => <option key={a.iata} value={a.iata}>{a.iata} — {a.city}</option>)}
                     </select>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 44 }}>
@@ -1021,7 +1064,7 @@ export default function App() {
                   <div>
                     <label htmlFor="home-dest" className="field-label">To</label>
                     <select id="home-dest" className="input" style={{ height: 44 }} value={destination} onChange={(e) => setDestination(e.target.value)}>
-                      {AIRPORTS.map((a) => <option key={a.iata} value={a.iata}>{a.iata} — {a.city}</option>)}
+                      {airportOptions.map((a) => <option key={a.iata} value={a.iata}>{a.iata} — {a.city}</option>)}
                     </select>
                   </div>
                   <FareCalendarPicker
@@ -1249,13 +1292,13 @@ export default function App() {
                   <div>
                     <label className="field-label">From</label>
                     <select className="input" value={origin} onChange={(e) => setOrigin(e.target.value)}>
-                      {AIRPORTS.map((a) => <option key={a.iata} value={a.iata}>{a.iata} — {a.city}</option>)}
+                      {airportOptions.map((a) => <option key={a.iata} value={a.iata}>{a.iata} — {a.city}</option>)}
                     </select>
                   </div>
                   <div>
                     <label className="field-label">To</label>
                     <select className="input" value={destination} onChange={(e) => setDestination(e.target.value)}>
-                      {AIRPORTS.map((a) => <option key={a.iata} value={a.iata}>{a.iata} — {a.city}</option>)}
+                      {airportOptions.map((a) => <option key={a.iata} value={a.iata}>{a.iata} — {a.city}</option>)}
                     </select>
                   </div>
                   <FareCalendarPicker

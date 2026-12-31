@@ -171,7 +171,9 @@ phase4Router.get('/public/flights/search', async (req, res) => {
     departureUtc: { $gt: new Date() },
   };
 
-  // City-pair search sells future seats only. An open search feeds the OCC board and includes today's operation.
+  const bookableOnly = req.query.bookableOnly === '1' || req.query.bookableOnly === 'true';
+
+  // City-pair search and ?bookableOnly=1 return live sellable seats only (never starved by arrived flights).
   const flights = origin || destination
     ? await FlightSchedule.find({
         ...sellableFilter,
@@ -180,13 +182,18 @@ phase4Router.get('/public/flights/search', async (req, res) => {
       })
         .sort({ departureUtc: 1 })
         .lean()
-    : await FlightSchedule.find({
-        status: { $ne: 'CANCELLED' },
-        departureUtc: { $gte: new Date(Date.now() - 24 * 3_600_000), $lte: new Date(Date.now() + 90 * 86_400_000) },
-      })
-        .sort({ departureUtc: 1 })
-        .limit(300)
-        .lean();
+    : bookableOnly
+      ? await FlightSchedule.find(sellableFilter)
+          .sort({ departureUtc: 1 })
+          .limit(1000)
+          .lean()
+      : await FlightSchedule.find({
+          status: { $ne: 'CANCELLED' },
+          departureUtc: { $gte: new Date(Date.now() - 24 * 3_600_000), $lte: new Date(Date.now() + 90 * 86_400_000) },
+        })
+          .sort({ departureUtc: 1 })
+          .limit(300)
+          .lean();
 
   const price = (f: (typeof flights)[number]) => {
     const taxINR = Math.round((f.baseFareINR * f.gstRatePct) / 100);
@@ -233,6 +240,54 @@ phase4Router.get('/public/flights/search', async (req, res) => {
     })),
   ].sort((a, b) => a.stops - b.stops || a.elapsedMinutes - b.elapsedMinutes || a.totalPriceWithTaxesINR - b.totalPriceWithTaxesINR);
 
+  const routeMap = new Map<
+    string,
+    {
+      originIata: string;
+      destinationIata: string;
+      flightNumber: string;
+      aircraftModel: string;
+      firstDepartureUtc: string;
+      lastDepartureUtc: string;
+      flightCount: number;
+      totalSeatsAvailable: number;
+      minTotalPriceWithTaxesINR: number;
+    }
+  >();
+  for (const f of payload) {
+    if (!['SCHEDULED', 'DELAYED'].includes(f.status) || f.seatsAvailable <= 0) continue;
+    if (new Date(f.departureUtc).getTime() <= Date.now()) continue;
+    const key = `${f.originIata}-${f.destinationIata}`;
+    const existing = routeMap.get(key);
+    const depIso = new Date(f.departureUtc).toISOString();
+    if (!existing) {
+      routeMap.set(key, {
+        originIata: f.originIata,
+        destinationIata: f.destinationIata,
+        flightNumber: f.flightNumber,
+        aircraftModel: f.aircraftModel,
+        firstDepartureUtc: depIso,
+        lastDepartureUtc: depIso,
+        flightCount: 1,
+        totalSeatsAvailable: f.seatsAvailable,
+        minTotalPriceWithTaxesINR: f.totalPriceWithTaxesINR,
+      });
+    } else {
+      existing.flightCount += 1;
+      existing.totalSeatsAvailable += f.seatsAvailable;
+      if (depIso < existing.firstDepartureUtc) {
+        existing.firstDepartureUtc = depIso;
+        existing.flightNumber = f.flightNumber;
+        existing.aircraftModel = f.aircraftModel;
+      }
+      if (depIso > existing.lastDepartureUtc) existing.lastDepartureUtc = depIso;
+      if (f.totalPriceWithTaxesINR < existing.minTotalPriceWithTaxesINR) {
+        existing.minTotalPriceWithTaxesINR = f.totalPriceWithTaxesINR;
+      }
+    }
+  }
+  const liveRoutes = [...routeMap.values()].sort((a, b) => a.firstDepartureUtc.localeCompare(b.firstDepartureUtc));
+
   const noResults = offers.length === 0;
   res.json(
     wrapWithDataLabel(
@@ -240,6 +295,7 @@ phase4Router.get('/public/flights/search', async (req, res) => {
         flights: payload,
         connections,
         offers,
+        liveRoutes,
         message: noResults ? 'No flights are available for that search.' : undefined,
       },
       { dataLabel: 'SIMULATED', source: 'flight-schedule-inventory' }
