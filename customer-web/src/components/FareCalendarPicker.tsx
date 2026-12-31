@@ -55,7 +55,7 @@ export function FareCalendarPicker({
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
   const selectedDate = useMemo(() => {
-    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`) : new Date();
+    const parsed = value.match(/^\d{4}-\d{2}-\d{2}$/) ? new Date(`${value}T00:00:00`) : new Date();
     return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   }, [value]);
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
