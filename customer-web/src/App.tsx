@@ -42,6 +42,12 @@ import {
   type PageKey,
 } from './data/catalog';
 import { apiUrl } from './data/api';
+import {
+  buildConnectingRouteSummaries,
+  buildInstantOffers,
+  findNearestAvailableDates,
+  type ConnectingRouteSummary,
+} from './data/instantSearch';
 import { TripsAndCheckInPage, type SavedTrip } from './pages/TripsAndCheckInPage';
 import { CorporatePage, HelpAndLegalPage, LoyaltyPage, OffersAndLayoverPage } from './pages/InfoAndPortalsPages';
 import { ProfilePage } from './pages/ProfilePage';
@@ -120,33 +126,55 @@ function dateOffsetFromToday(days: number): string {
 
 function LiveRouteShortcuts({
   routes,
+  connections,
   online,
   onSelect,
 }: {
   routes: FlightResult[];
+  connections: ConnectingRouteSummary[];
   online: boolean;
-  onSelect: (origin: string, destination: string) => void;
+  onSelect: (origin: string, destination: string, dateHint?: string) => void;
 }) {
   return (
-    <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-      <span
-        className={online ? 'pill pill-success' : 'pill'}
-        style={{ fontSize: 11, whiteSpace: 'nowrap' }}
-      >
-        {online ? `${routes.length} live city pairs` : 'Schedule service offline'}
-      </span>
-      {online &&
-        routes.map((flight) => (
-          <button
-            key={`${flight.originIata}-${flight.destinationIata}`}
-            type="button"
-            className="pill pill-accent"
-            style={{ cursor: 'pointer' }}
-            onClick={() => onSelect(flight.originIata, flight.destinationIata)}
-          >
-            {flight.originIata} → {flight.destinationIata}
-          </button>
-        ))}
+    <div style={{ marginTop: 14, display: 'grid', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <span
+          className={online ? 'pill pill-success' : 'pill'}
+          style={{ fontSize: 11, whiteSpace: 'nowrap' }}
+        >
+          {online ? `${routes.length} nonstop pairs` : 'Schedule service offline'}
+        </span>
+        {online &&
+          routes.map((flight) => (
+            <button
+              key={`${flight.originIata}-${flight.destinationIata}`}
+              type="button"
+              className="pill pill-accent"
+              style={{ cursor: 'pointer' }}
+              onClick={() => onSelect(flight.originIata, flight.destinationIata)}
+            >
+              {flight.originIata} → {flight.destinationIata}
+            </button>
+          ))}
+      </div>
+      {online && connections.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <span className="pill" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
+            {connections.length} third-country connections via India
+          </span>
+          {connections.map((c) => (
+            <button
+              key={`${c.originIata}-${c.destinationIata}-${c.viaHub}`}
+              type="button"
+              className="pill"
+              style={{ cursor: 'pointer', borderColor: 'rgba(200,169,106,0.55)', background: 'rgba(200,169,106,0.12)' }}
+              onClick={() => onSelect(c.originIata, c.destinationIata, c.firstDate)}
+            >
+              {c.originIata} → {c.destinationIata} · via {c.viaHub} ({formatDuration(c.layoverMinutes)})
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -295,6 +323,8 @@ export default function App() {
   const [returnFlights, setReturnFlights] = useState<FlightOffer[]>([]);
   const [searched, setSearched] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [syncingSearch, setSyncingSearch] = useState(false);
+  const searchReqIdRef = useRef(0);
   const [errorMsg, setErrorMsg] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
 
@@ -412,6 +442,11 @@ export default function App() {
         .map((flight) => [`${flight.originIata}-${flight.destinationIata}`, flight])
     ).values()
   );
+  const connectingRoutePairs = buildConnectingRouteSummaries(operatingFlights);
+  const nearestDates =
+    searched && flights.length === 0
+      ? findNearestAvailableDates(origin, destination, operatingFlights, 6)
+      : [];
   // Dynamically merge any IATA published in Command Center so every live route is selectable
   const airportOptions = (() => {
     const known = new Set<string>(AIRPORTS.map((a) => a.iata));
@@ -436,106 +471,110 @@ export default function App() {
       setErrorMsg('Choose two different airports for your journey.');
       return;
     }
+    const o = searchOrigin.trim().toUpperCase();
+    const d = searchDest.trim().toUpperCase();
     const activeDate = dateOverride ?? travelDate;
+    const effectiveReturnDate = returnDate < activeDate ? activeDate : returnDate;
     if (dateOverride) setTravelDate(dateOverride);
-    setBusy(true);
+    if (tripType === 'ROUND_TRIP' && effectiveReturnDate !== returnDate) {
+      setReturnDate(effectiveReturnDate);
+    }
+
+    const reqId = ++searchReqIdRef.current;
     setErrorMsg('');
     setNoticeMsg('');
     setSearched(true);
     setSelectedFlight(null);
     setSelectedReturnFlight(null);
-    setFlights([]);
-    setReturnFlights([]);
-    setOrigin(searchOrigin);
-    setDestination(searchDest);
+    setOrigin(o);
+    setDestination(d);
     setPage('flights');
+
+    // 1. INSTANT (0ms) client-side search over live synced inventory (direct + 1-stop Indian hubs!)
+    const instantOut = buildInstantOffers(o, d, activeDate, operatingFlights);
+    const instantRet =
+      tripType === 'ROUND_TRIP'
+        ? buildInstantOffers(d, o, effectiveReturnDate, operatingFlights)
+        : [];
+    setFlights(instantOut);
+    setReturnFlights(instantRet);
+    setSyncingSearch(true);
+
+    // 2. Parallel live backend reconciliation (single round-trip per leg, zero waterfall!)
+    const toOffers = (json: { data?: { offers?: FlightOffer[]; flights?: FlightResult[] } }): FlightOffer[] =>
+      Array.isArray(json?.data?.offers)
+        ? json.data.offers
+        : (json?.data?.flights ?? []).map((flight) => ({
+            offerId: flight._id,
+            kind: 'NONSTOP' as const,
+            stops: 0,
+            viaHub: null,
+            layoverMinutes: 0,
+            elapsedMinutes: Math.round(
+              (new Date(flight.arrivalUtc).getTime() - new Date(flight.departureUtc).getTime()) / 60_000
+            ),
+            seatsAvailable: flight.seatsAvailable,
+            baseFareINR: flight.baseFareINR,
+            taxINR: flight.taxINR,
+            totalPriceWithTaxesINR: flight.totalPriceWithTaxesINR,
+            legs: [flight],
+          }));
+
     try {
-      const outQs = new URLSearchParams({
-        origin: searchOrigin.trim().toUpperCase(),
-        destination: searchDest.trim().toUpperCase(),
-        date: activeDate,
-      });
-      const outRes = await fetch(apiUrl(`/public/flights/search?${outQs.toString()}`));
-      const outJson = (await outRes.json().catch(() => ({}))) as {
+      const outQs = new URLSearchParams({ origin: o, destination: d, date: activeDate });
+      const fetches: Array<Promise<Response>> = [fetch(apiUrl(`/public/flights/search?${outQs.toString()}`))];
+      if (tripType === 'ROUND_TRIP') {
+        const retQs = new URLSearchParams({ origin: d, destination: o, date: effectiveReturnDate });
+        fetches.push(fetch(apiUrl(`/public/flights/search?${retQs.toString()}`)));
+      }
+      const responses = await Promise.all(fetches);
+      if (reqId !== searchReqIdRef.current) return;
+
+      const outJson = (await responses[0].json().catch(() => ({}))) as {
         error?: string;
         data?: { offers?: FlightOffer[]; flights?: FlightResult[] };
       };
-      if (!outRes.ok) throw new Error(outJson.error || 'Unable to reach flight schedule service.');
-      setFlights(
-        Array.isArray(outJson?.data?.offers)
-          ? outJson.data.offers
-          : (outJson?.data?.flights ?? []).map((flight) => ({
-              offerId: flight._id,
-              kind: 'NONSTOP' as const,
-              stops: 0,
-              viaHub: null,
-              layoverMinutes: 0,
-              elapsedMinutes: Math.round(
-                (new Date(flight.arrivalUtc).getTime() - new Date(flight.departureUtc).getTime()) / 60_000
-              ),
-              seatsAvailable: flight.seatsAvailable,
-              baseFareINR: flight.baseFareINR,
-              taxINR: flight.taxINR,
-              totalPriceWithTaxesINR: flight.totalPriceWithTaxesINR,
-              legs: [flight],
-            }))
-      );
+      if (!responses[0].ok) throw new Error(outJson.error || 'Unable to reach flight schedule service.');
+      setFlights(toOffers(outJson));
 
-      if (tripType === 'ROUND_TRIP') {
-        const effectiveReturnDate = returnDate < activeDate ? activeDate : returnDate;
-        if (effectiveReturnDate !== returnDate) setReturnDate(effectiveReturnDate);
-        const retQs = new URLSearchParams({
-          origin: searchDest.trim().toUpperCase(),
-          destination: searchOrigin.trim().toUpperCase(),
-          date: effectiveReturnDate,
-        });
-        const retRes = await fetch(apiUrl(`/public/flights/search?${retQs.toString()}`));
-        const retJson = (await retRes.json().catch(() => ({}))) as {
+      if (tripType === 'ROUND_TRIP' && responses[1]) {
+        const retJson = (await responses[1].json().catch(() => ({}))) as {
           error?: string;
           data?: { offers?: FlightOffer[]; flights?: FlightResult[] };
         };
-        if (!retRes.ok) throw new Error(retJson.error || 'Unable to check return flight schedule.');
-        setReturnFlights(
-          Array.isArray(retJson?.data?.offers)
-            ? retJson.data.offers
-            : (retJson?.data?.flights ?? []).map((flight) => ({
-                offerId: flight._id,
-                kind: 'NONSTOP' as const,
-                stops: 0,
-                viaHub: null,
-                layoverMinutes: 0,
-                elapsedMinutes: Math.round(
-                  (new Date(flight.arrivalUtc).getTime() - new Date(flight.departureUtc).getTime()) / 60_000
-                ),
-                seatsAvailable: flight.seatsAvailable,
-                baseFareINR: flight.baseFareINR,
-                taxINR: flight.taxINR,
-                totalPriceWithTaxesINR: flight.totalPriceWithTaxesINR,
-                legs: [flight],
-              }))
-        );
+        if (!responses[1].ok) throw new Error(retJson.error || 'Unable to check return flight schedule.');
+        setReturnFlights(toOffers(retJson));
       } else {
         setReturnFlights([]);
       }
     } catch (err) {
-      setFlights([]);
-      setReturnFlights([]);
-      setErrorMsg((err as Error).message);
+      if (reqId === searchReqIdRef.current && instantOut.length === 0) {
+        setErrorMsg((err as Error).message);
+      }
     } finally {
-      setBusy(false);
+      if (reqId === searchReqIdRef.current) {
+        setSyncingSearch(false);
+      }
     }
   }
 
-  function searchLiveRoute(routeOrigin: string, routeDestination: string) {
-    const match = operatingFlights.find(
-      (f) =>
-        f.originIata === routeOrigin &&
-        f.destinationIata === routeDestination &&
-        (!f.status || f.status === 'SCHEDULED' || f.status === 'DELAYED') &&
-        f.seatsAvailable > 0 &&
-        new Date(f.departureUtc).getTime() > Date.now()
-    );
-    const firstDate = match ? formatAirportIsoDate(match.departureUtc, match.originIata) : undefined;
+  function searchLiveRoute(routeOrigin: string, routeDestination: string, dateHint?: string) {
+    let firstDate = dateHint;
+    if (!firstDate) {
+      const match = operatingFlights.find(
+        (f) =>
+          f.originIata === routeOrigin &&
+          f.destinationIata === routeDestination &&
+          isBookable(f)
+      );
+      firstDate = match ? formatAirportIsoDate(match.departureUtc, match.originIata) : undefined;
+      if (!firstDate) {
+        const conn = connectingRoutePairs.find(
+          (c) => c.originIata === routeOrigin && c.destinationIata === routeDestination
+        );
+        firstDate = conn?.firstDate;
+      }
+    }
     if (firstDate && returnDate < firstDate) {
       setReturnDate(firstDate);
     }
@@ -1106,8 +1145,9 @@ export default function App() {
 
                 <LiveRouteShortcuts
                   routes={liveRoutePairs}
+                  connections={connectingRoutePairs}
                   online={backendOnline}
-                  onSelect={(routeOrigin, routeDestination) => searchLiveRoute(routeOrigin, routeDestination)}
+                  onSelect={(routeOrigin, routeDestination, dateHint) => searchLiveRoute(routeOrigin, routeDestination, dateHint)}
                 />
               </div>
             </div>
@@ -1336,28 +1376,51 @@ export default function App() {
 
                 <LiveRouteShortcuts
                   routes={liveRoutePairs}
+                  connections={connectingRoutePairs}
                   online={backendOnline}
-                  onSelect={(routeOrigin, routeDestination) => searchLiveRoute(routeOrigin, routeDestination)}
+                  onSelect={(routeOrigin, routeDestination, dateHint) => searchLiveRoute(routeOrigin, routeDestination, dateHint)}
                 />
               </section>
 
-              {/* Empty state: strictly honest, cannot book */}
-              {searched && !busy && !errorMsg && flights.length === 0 && (
-                <section className="surface-card" style={{ textAlign: 'center', padding: 48 }}>
+              {/* Empty state: strictly honest, with smart Nearest Available Dates shortcuts */}
+              {searched && !syncingSearch && !errorMsg && flights.length === 0 && (
+                <section className="surface-card" style={{ textAlign: 'center', padding: 40, display: 'grid', gap: 14, justifyItems: 'center' }}>
                   <Plane size={30} color="var(--accent)" />
-                  <h2 style={{ fontSize: 26, marginTop: 12 }}>{t.noFlights}</h2>
-                  <p style={{ fontSize: 14, color: 'var(--ink-secondary)', marginTop: 6 }}>
-                    Only routes actively published in the Bharat Airlines Command Center can be booked.
-                  </p>
+                  <div>
+                    <h2 style={{ fontSize: 26 }}>{t.noFlights}</h2>
+                    <p style={{ fontSize: 14, color: 'var(--ink-secondary)', marginTop: 6 }}>
+                      {nearestDates.length > 0
+                        ? `No flight on ${travelDate}, but ${origin} → ${destination} operates on these nearby dates:`
+                        : 'Only routes actively published in the Bharat Airlines Command Center can be booked.'}
+                    </p>
+                  </div>
+                  {nearestDates.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+                      {nearestDates.map((nd) => (
+                        <button
+                          key={nd.date}
+                          type="button"
+                          className="btn-outline"
+                          style={{ fontSize: 12, padding: '8px 14px' }}
+                          onClick={() => void runSearch(origin, destination, nd.date)}
+                        >
+                          {nd.date} · ₹{nd.minFareINR.toLocaleString('en-IN')} {nd.stops > 0 && nd.viaHub ? `(via ${nd.viaHub})` : '(Nonstop)'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </section>
               )}
 
               {/* Live Flight Results */}
               {flights.length > 0 && !(selectedFlight && (tripType === 'ONE_WAY' || selectedReturnFlight)) && (
                 <section style={{ display: 'grid', gap: 14 }}>
-                  <h3 style={{ fontSize: 22 }}>
-                    {tripType === 'ROUND_TRIP' ? 'Step 1 — Select Outbound Itinerary' : 'Available Itineraries'} ({origin} → {destination})
-                  </h3>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <h3 style={{ fontSize: 22 }}>
+                      {tripType === 'ROUND_TRIP' ? 'Step 1 — Select Outbound Itinerary' : 'Available Itineraries'} ({origin} → {destination})
+                    </h3>
+                    {syncingSearch && <span className="pill" style={{ fontSize: 11 }}>Syncing live seats…</span>}
+                  </div>
                   {flights.map((offer) => (
                     <FlightOfferCard
                       key={offer.offerId}

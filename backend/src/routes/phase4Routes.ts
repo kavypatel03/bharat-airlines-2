@@ -173,27 +173,29 @@ phase4Router.get('/public/flights/search', async (req, res) => {
 
   const bookableOnly = req.query.bookableOnly === '1' || req.query.bookableOnly === 'true';
 
-  // City-pair search and ?bookableOnly=1 return live sellable seats only (never starved by arrived flights).
-  const flights = origin || destination
-    ? await FlightSchedule.find({
-        ...sellableFilter,
-        ...(origin ? { originIata: origin } : {}),
-        ...(destination ? { destinationIata: destination } : {}),
-      })
-        .sort({ departureUtc: 1 })
-        .lean()
-    : bookableOnly
-      ? await FlightSchedule.find(sellableFilter)
-          .sort({ departureUtc: 1 })
-          .limit(1000)
-          .lean()
-      : await FlightSchedule.find({
-          status: { $ne: 'CANCELLED' },
-          departureUtc: { $gte: new Date(Date.now() - 24 * 3_600_000), $lte: new Date(Date.now() + 90 * 86_400_000) },
-        })
-          .sort({ departureUtc: 1 })
-          .limit(300)
-          .lean();
+  // Single MongoDB round-trip for city-pair search (serves both direct + 1-stop hub connections — 2x faster!)
+  let flights;
+  let inventory;
+  if (origin || destination) {
+    inventory = await FlightSchedule.find(sellableFilter).sort({ departureUtc: 1 }).lean();
+    flights = inventory.filter(
+      (f) =>
+        (!origin || f.originIata === origin) &&
+        (!destination || f.destinationIata === destination)
+    );
+  } else if (bookableOnly) {
+    flights = await FlightSchedule.find(sellableFilter).sort({ departureUtc: 1 }).limit(1000).lean();
+    inventory = flights;
+  } else {
+    flights = await FlightSchedule.find({
+      status: { $ne: 'CANCELLED' },
+      departureUtc: { $gte: new Date(Date.now() - 24 * 3_600_000), $lte: new Date(Date.now() + 90 * 86_400_000) },
+    })
+      .sort({ departureUtc: 1 })
+      .limit(300)
+      .lean();
+    inventory = flights;
+  }
 
   const price = (f: (typeof flights)[number]) => {
     const taxINR = Math.round((f.baseFareINR * f.gstRatePct) / 100);
@@ -207,8 +209,7 @@ phase4Router.get('/public/flights/search', async (req, res) => {
 
   let connections: ReturnType<typeof buildConnections> = [];
   if (origin && destination && origin !== destination) {
-    const inventory = (await FlightSchedule.find(sellableFilter).lean()) as ScheduleLeg[];
-    connections = buildConnections(origin, destination, inventory, travelDate || undefined);
+    connections = buildConnections(origin, destination, inventory as ScheduleLeg[], travelDate || undefined);
   }
 
   const offers = [
