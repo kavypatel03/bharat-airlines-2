@@ -52,4 +52,20 @@ describe('connectionLayoverMinutes', () => {
       connectionLayoverMinutes(inbound, leg('DEL', 'SIN', '2027-01-01T08:00:00.000Z', '2027-01-01T14:00:00.000Z'))
     ).toBeNull();
   });
+
+  it('blocks illegal foreign-hub cabotage such as DEL -> SIN -> BOM and DEL -> LHR -> SIN', () => {
+    const delToSin = leg('DEL', 'SIN', '2027-01-03T06:00:00.000Z', '2027-01-03T11:30:00.000Z');
+    const sinToBom = leg('SIN', 'BOM', '2027-01-03T13:30:00.000Z', '2027-01-03T19:00:00.000Z');
+    expect(connectionLayoverMinutes(delToSin, sinToBom)).toBeNull();
+
+    const delToLhr = leg('DEL', 'LHR', '2027-01-03T06:00:00.000Z', '2027-01-03T15:00:00.000Z');
+    const lhrToSin = leg('LHR', 'SIN', '2027-01-03T18:00:00.000Z', '2027-01-04T06:00:00.000Z');
+    expect(connectionLayoverMinutes(delToLhr, lhrToSin)).toBeNull();
+  });
+
+  it('allows valid 6th-freedom international connections through Indian hubs (LHR -> DEL -> SIN)', () => {
+    const lhrToDel = leg('LHR', 'DEL', '2027-01-03T02:00:00.000Z', '2027-01-03T10:00:00.000Z');
+    const delToSin = leg('DEL', 'SIN', '2027-01-03T12:00:00.000Z', '2027-01-03T17:30:00.000Z');
+    expect(connectionLayoverMinutes(lhrToDel, delToSin)).toBe(120);
+  });
 });

@@ -27,7 +27,45 @@ export const AIRPORT_TZ: Record<string, string> = {
   SYD: 'Australia/Sydney',
 };
 
-/** Domestic turns at an Indian station: 45 min. Any international leg: 75 min. */
+export const AIRPORT_COUNTRY: Record<string, string> = {
+  DEL: 'IN',
+  BOM: 'IN',
+  BLR: 'IN',
+  HYD: 'IN',
+  AMD: 'IN',
+  MAA: 'IN',
+  CCU: 'IN',
+  COK: 'IN',
+  GOI: 'IN',
+  DXB: 'AE',
+  SIN: 'SG',
+  LHR: 'GB',
+  CDG: 'FR',
+  FRA: 'DE',
+  SYD: 'AU',
+};
+
+/**
+ * Real-world ICAO / 6th-Freedom hub rule for Bharat Airlines (Indian carrier):
+ * - All 1-stop connections MUST transfer at an Indian hub (DEL, BOM, BLR, HYD, etc.).
+ *   This strictly prevents illegal cabotage like DEL -> SIN -> BOM or routing via foreign hubs.
+ * - Domestic itineraries (origin & destination in the same country) cannot exit into another country.
+ * - Domestic turns at an Indian station: 45 min. Any international leg: 75 min.
+ */
+export function isLegalHubTransfer(inboundOrigin: string, hub: string, outboundDest: string): boolean {
+  const o = inboundOrigin.toUpperCase();
+  const h = hub.toUpperCase();
+  const d = outboundDest.toUpperCase();
+  if (!o || !h || !d || o === d || o === h || d === h) return false;
+  // Indian carrier transfers only through Indian hubs (prevents DEL -> SIN -> BOM, DEL -> LHR -> SIN, etc.)
+  if (!INDIA_AIRPORTS.has(h)) return false;
+  // Also block same-foreign-country cabotage (e.g., LHR -> DEL -> MAN)
+  const originCountry = AIRPORT_COUNTRY[o];
+  const destCountry = AIRPORT_COUNTRY[d];
+  if (originCountry && destCountry && originCountry === destCountry && originCountry !== 'IN') return false;
+  return true;
+}
+
 export function minimumConnectMinutes(inboundOrigin: string, hub: string, outboundDest: string): number {
   const domestic =
     INDIA_AIRPORTS.has(inboundOrigin) && INDIA_AIRPORTS.has(hub) && INDIA_AIRPORTS.has(outboundDest);
@@ -89,6 +127,9 @@ type ConnectionLeg = Pick<
 
 export function connectionLayoverMinutes(inbound: ConnectionLeg, outbound: ConnectionLeg): number | null {
   if (inbound.destinationIata !== outbound.originIata) return null;
+  if (!isLegalHubTransfer(inbound.originIata, inbound.destinationIata, outbound.destinationIata)) {
+    return null;
+  }
 
   const layoverMs = asDate(outbound.departureUtc).getTime() - asDate(inbound.arrivalUtc).getTime();
   const minimumMinutes = minimumConnectMinutes(

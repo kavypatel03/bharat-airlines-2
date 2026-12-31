@@ -106,7 +106,37 @@ export interface ConnectingRouteSummary {
 }
 
 const INDIA_HUBS = new Set(['DEL', 'BOM', 'BLR', 'HYD', 'AMD', 'MAA', 'CCU', 'COK', 'GOI']);
+const AIRPORT_COUNTRY: Record<string, string> = {
+  DEL: 'IN',
+  BOM: 'IN',
+  BLR: 'IN',
+  HYD: 'IN',
+  AMD: 'IN',
+  MAA: 'IN',
+  CCU: 'IN',
+  COK: 'IN',
+  GOI: 'IN',
+  DXB: 'AE',
+  SIN: 'SG',
+  LHR: 'GB',
+  CDG: 'FR',
+  FRA: 'DE',
+  SYD: 'AU',
+};
 const MAX_CONNECT_MIN = 16 * 60;
+
+/**
+ * Mirrors real-world ICAO / 6th-Freedom rule on backend:
+ * Indian carrier transfers ONLY through Indian hubs — never DEL -> SIN -> BOM or DEL -> LHR -> SIN.
+ */
+function isLegalHubTransfer(origin: string, hub: string, dest: string): boolean {
+  if (!origin || !hub || !dest || origin === dest || origin === hub || dest === hub) return false;
+  if (!INDIA_HUBS.has(hub)) return false;
+  const oc = AIRPORT_COUNTRY[origin];
+  const dc = AIRPORT_COUNTRY[dest];
+  if (oc && dc && oc === dc && oc !== 'IN') return false;
+  return true;
+}
 
 function minConnectMinutes(origin: string, hub: string, dest: string): number {
   return INDIA_HUBS.has(origin) && INDIA_HUBS.has(hub) && INDIA_HUBS.has(dest) ? 45 : 75;
@@ -168,7 +198,7 @@ export function buildInstantOffers(
   for (const l1 of firstLegs) {
     for (const l2 of secondLegs) {
       if (l1._id === l2._id || l1.destinationIata !== l2.originIata) continue;
-      if (l1.destinationIata === o || l1.destinationIata === d) continue;
+      if (!isLegalHubTransfer(o, l1.destinationIata, d)) continue;
       const gapMin = Math.floor((new Date(l2.departureUtc).getTime() - new Date(l1.arrivalUtc).getTime()) / 60_000);
       const minGap = minConnectMinutes(o, l1.destinationIata, d);
       if (gapMin < minGap || gapMin > MAX_CONNECT_MIN) continue;
@@ -214,6 +244,7 @@ export function buildConnectingRouteSummaries(inventory: SearchLeg[]): Connectin
     const hub = l1.destinationIata;
     for (const l2 of sellable) {
       if (l2.originIata !== hub || l2.destinationIata === l1.originIata) continue;
+      if (!isLegalHubTransfer(l1.originIata, hub, l2.destinationIata)) continue;
       if (directPairs.has(`${l1.originIata}-${l2.destinationIata}`)) continue;
       const gapMin = Math.floor((new Date(l2.departureUtc).getTime() - new Date(l1.arrivalUtc).getTime()) / 60_000);
       const minGap = minConnectMinutes(l1.originIata, hub, l2.destinationIata);
