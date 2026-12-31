@@ -57,28 +57,28 @@ export const MOOD_PRESETS: Record<
   },
   BOARDING: {
     label: 'Boarding Warm',
-    ceiling: '#fff8ee',
-    cove: '#f7d59a',
-    coveIntensity: 1.38,
-    ambient: '#f0eae0',
-    ambientIntensity: 0.4,
-    hemiTop: '#fffaf2',
-    hemiBottom: '#304054',
-    hemiIntensity: 1.42,
-    sunColor: '#fff1d4',
-    sunIntensity: 1.95,
+    ceiling: '#ffffff',
+    cove: '#f0e6d2',
+    coveIntensity: 1.05,
+    ambient: '#f7f6f2',
+    ambientIntensity: 0.45,
+    hemiTop: '#ffffff',
+    hemiBottom: '#2d4642',
+    hemiIntensity: 1.48,
+    sunColor: '#fffaf0',
+    sunIntensity: 1.85,
     windowTop: '#2b6cb0',
     windowMid: '#7cb5e5',
     windowHorizon: '#eaf4ff',
     cloudTop: '#ffffff',
     cloudShadow: '#9db8d4',
-    fogColor: '#e9e3d8',
-    accentLight: '#f0cf88',
-    exposure: 1.04,
-    bloomStrength: 0.2,
-    gradeTint: '#fffbf4',
+    fogColor: '#f3f1eb',
+    accentLight: '#e5cf9c',
+    exposure: 1.02,
+    bloomStrength: 0.16,
+    gradeTint: '#ffffff',
     gradeSat: 1.04,
-    gradeContrast: 1.06,
+    gradeContrast: 1.05,
   },
   NIGHT: {
     label: 'Starry Night',
@@ -290,142 +290,142 @@ export function createStaticCabinTextures(): StaticCabinTextures {
     aoMap: track(heightToAoMap(h, aoInt, repeat)),
   });
 
-  // 1. Streaked Slate-Indigo Dreamliner Carpet (NO green!)
-  const [cc, cCtx] = makeCanvas(256, 256);
-  const [ch, chCtx] = makeCanvas(256, 256);
-  cCtx.fillStyle = '#26344f';
-  cCtx.fillRect(0, 0, 256, 256);
+  // 1. Balanced Beige-Ivory & Subtle Emerald-Gold Bordered Woven Cabin Carpet (25% Beige / subtle brand accent)
+  const [cc, cCtx] = makeCanvas(128, 128);
+  const [ch, chCtx] = makeCanvas(128, 128);
+  cCtx.fillStyle = '#0f3d37';
+  cCtx.fillRect(0, 0, 128, 128);
   chCtx.fillStyle = '#707070';
-  chCtx.fillRect(0, 0, 256, 256);
-  for (let i = -256; i < 512; i += 3) {
+  chCtx.fillRect(0, 0, 128, 128);
+  for (let i = -128; i < 256; i += 4) {
     const n = hash2(i, 7);
     cCtx.strokeStyle =
-      n > 0.72
-        ? `rgba(130, 160, 206, ${(0.16 + (n - 0.72) * 0.58).toFixed(2)})`
+      n > 0.78
+        ? 'rgba(200, 169, 106, 0.24)'
         : n < 0.28
-          ? 'rgba(16, 24, 42, 0.34)'
-          : 'rgba(64, 88, 128, 0.22)';
-    cCtx.lineWidth = n > 0.85 ? 1.8 : 1.1;
+          ? 'rgba(6, 26, 23, 0.36)'
+          : 'rgba(28, 86, 78, 0.28)';
+    cCtx.lineWidth = n > 0.86 ? 1.6 : 1.0;
     cCtx.beginPath();
     cCtx.moveTo(i, 0);
-    cCtx.lineTo(i + 120, 256);
+    cCtx.lineTo(i + 64, 128);
     cCtx.stroke();
-    const hv = Math.round(70 + n * 130);
+    const hv = Math.round(75 + n * 120);
     chCtx.strokeStyle = `rgb(${hv},${hv},${hv})`;
-    chCtx.lineWidth = 1.3;
+    chCtx.lineWidth = 1.2;
     chCtx.beginPath();
     chCtx.moveTo(i, 0);
-    chCtx.lineTo(i + 120, 256);
+    chCtx.lineTo(i + 64, 128);
     chCtx.stroke();
   }
-  const carpet = packPbr(cc, ch, 2.8, 0.82, 0.98, 0.45, [10, 3]);
+  const carpet = packPbr(cc, ch, 1.8, 0.84, 0.98, 0.38, [12, 4]);
 
-  // 2. Premium Economy speckled Navy-Slate Micro-Weave (exact reference photo!)
-  const [pc, pCtx] = makeCanvas(256, 256);
-  const [ph, phCtx] = makeCanvas(256, 256);
-  const pg = pCtx.createLinearGradient(0, 0, 0, 256);
-  pg.addColorStop(0, '#36425c');
-  pg.addColorStop(0.55, '#2b3854');
-  pg.addColorStop(1, '#222d47');
+  // 2. Premium Economy Tailored Warm Beige-Stone & Emerald Micro-Weave
+  const [pc, pCtx] = makeCanvas(128, 128);
+  const [ph, phCtx] = makeCanvas(128, 128);
+  const pg = pCtx.createLinearGradient(0, 0, 0, 128);
+  pg.addColorStop(0, '#184b44');
+  pg.addColorStop(0.55, '#123d37');
+  pg.addColorStop(1, '#0d2e2a');
   pCtx.fillStyle = pg;
-  pCtx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 2) {
-    for (let x = 0; x < 256; x += 2) {
+  pCtx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 2) {
+    for (let x = 0; x < 128; x += 2) {
       const n = hash2(x * 0.8, y * 0.8);
-      if (n > 0.64) {
-        pCtx.fillStyle = `rgba(182, 198, 224, ${((n - 0.64) * 0.88).toFixed(2)})`;
+      if (n > 0.68) {
+        pCtx.fillStyle = `rgba(220, 204, 172, ${((n - 0.68) * 0.65).toFixed(2)})`;
         pCtx.fillRect(x, y, 1.5, 1.5);
-      } else if (n < 0.24) {
-        pCtx.fillStyle = 'rgba(14, 20, 34, 0.32)';
+      } else if (n < 0.22) {
+        pCtx.fillStyle = 'rgba(5, 22, 20, 0.30)';
         pCtx.fillRect(x, y, 2, 2);
       }
-      const hv = Math.round(90 + n * 120 + (y % 4 === 0 ? 18 : -12));
+      const hv = Math.round(92 + n * 110 + (y % 4 === 0 ? 16 : -10));
       phCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
       phCtx.fillRect(x, y, 2, 2);
     }
   }
-  const peFabric = packPbr(pc, ph, 2.4, 0.72, 0.94, 0.35, [2, 2]);
+  const peFabric = packPbr(pc, ph, 1.8, 0.74, 0.94, 0.32, [2, 2]);
 
-  // 3. Economy Tailored Dove-Slate Blue-Grey Twill (Singapore Airlines / Emirates palette — ZERO green!)
-  const [ec, eCtx] = makeCanvas(256, 256);
-  const [eh, ehCtx] = makeCanvas(256, 256);
-  eCtx.fillStyle = '#3b4e68';
-  eCtx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 2) {
-    for (let x = 0; x < 256; x += 2) {
+  // 3. Economy Tailored Crisp Warm Beige-Linen Weave (light, airy — zero heavy dark color!)
+  const [ec, eCtx] = makeCanvas(128, 128);
+  const [eh, ehCtx] = makeCanvas(128, 128);
+  eCtx.fillStyle = '#e6ddd0';
+  eCtx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 2) {
+    for (let x = 0; x < 128; x += 2) {
       const twill = ((x + y) % 8 < 4) ? 0.14 : -0.1;
       const n = hash2(x, y);
-      const val = Math.max(0, Math.min(1, 0.5 + twill + (n - 0.5) * 0.35));
-      eCtx.fillStyle = val > 0.65 ? 'rgba(190, 208, 232, 0.26)' : val < 0.32 ? 'rgba(20, 30, 46, 0.32)' : 'rgba(198, 174, 134, 0.06)';
+      const val = Math.max(0, Math.min(1, 0.5 + twill + (n - 0.5) * 0.3));
+      eCtx.fillStyle = val > 0.65 ? 'rgba(255, 252, 246, 0.42)' : val < 0.32 ? 'rgba(182, 166, 140, 0.28)' : 'rgba(200, 169, 106, 0.08)';
       eCtx.fillRect(x, y, 2, 2);
       const hv = Math.round(val * 255);
       ehCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
       ehCtx.fillRect(x, y, 2, 2);
     }
   }
-  const ecoFabric = packPbr(ec, eh, 2.1, 0.74, 0.95, 0.32, [2, 2]);
+  const ecoFabric = packPbr(ec, eh, 1.6, 0.78, 0.96, 0.28, [2, 2]);
 
-  // 4. Business Class Diamond-Quilted Champagne-Ivory Nappa Leather
-  const [bc, bCtx] = makeCanvas(256, 256);
-  const [bh, bhCtx] = makeCanvas(256, 256);
-  bCtx.fillStyle = '#e7dfd0';
-  bCtx.fillRect(0, 0, 256, 256);
+  // 4. Business Class Diamond-Quilted Crisp Ivory-White Nappa Leather
+  const [bc, bCtx] = makeCanvas(128, 128);
+  const [bh, bhCtx] = makeCanvas(128, 128);
+  bCtx.fillStyle = '#f6f3ed';
+  bCtx.fillRect(0, 0, 128, 128);
   bhCtx.fillStyle = '#d8d8d8';
-  bhCtx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 2) {
-    for (let x = 0; x < 256; x += 2) {
-      const fn = fbm(x * 0.08, y * 0.08);
-      bCtx.fillStyle = fn > 0.52 ? 'rgba(255,250,242,0.08)' : 'rgba(128,110,88,0.06)';
+  bhCtx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 2) {
+    for (let x = 0; x < 128; x += 2) {
+      const fn = fbm(x * 0.12, y * 0.12);
+      bCtx.fillStyle = fn > 0.52 ? 'rgba(255,255,255,0.2)' : 'rgba(184,168,142,0.06)';
       bCtx.fillRect(x, y, 2, 2);
-      const g = Math.round(188 + fn * 44);
+      const g = Math.round(192 + fn * 42);
       bhCtx.fillStyle = `rgb(${g},${g},${g})`;
       bhCtx.fillRect(x, y, 2, 2);
     }
   }
-  bCtx.strokeStyle = 'rgba(160, 136, 102, 0.48)';
-  bCtx.lineWidth = 1.6;
-  bhCtx.strokeStyle = '#181818';
-  bhCtx.lineWidth = 4;
-  for (let i = -256; i < 512; i += 48) {
-    bCtx.beginPath(); bCtx.moveTo(i, 0); bCtx.lineTo(i + 256, 256); bCtx.moveTo(i + 256, 0); bCtx.lineTo(i, 256); bCtx.stroke();
-    bhCtx.beginPath(); bhCtx.moveTo(i, 0); bhCtx.lineTo(i + 256, 256); bhCtx.moveTo(i + 256, 0); bhCtx.lineTo(i, 256); bhCtx.stroke();
+  bCtx.strokeStyle = 'rgba(186, 152, 92, 0.36)';
+  bCtx.lineWidth = 1.2;
+  bhCtx.strokeStyle = '#222222';
+  bhCtx.lineWidth = 2.5;
+  for (let i = -128; i < 256; i += 32) {
+    bCtx.beginPath(); bCtx.moveTo(i, 0); bCtx.lineTo(i + 128, 128); bCtx.moveTo(i + 128, 0); bCtx.lineTo(i, 128); bCtx.stroke();
+    bhCtx.beginPath(); bhCtx.moveTo(i, 0); bhCtx.lineTo(i + 128, 128); bhCtx.moveTo(i + 128, 0); bhCtx.lineTo(i, 128); bhCtx.stroke();
   }
-  const bizLeather = packPbr(bc, bh, 3.6, 0.36, 0.78, 0.52, [1.5, 1.5]);
+  const bizLeather = packPbr(bc, bh, 2.4, 0.38, 0.72, 0.42, [1.5, 1.5]);
 
-  // 5. Supple Cognac-Espresso Matte Headrest Leather (zero plastic glare!)
-  const [hc, hCtx] = makeCanvas(256, 256);
-  const [hh, hhCtx] = makeCanvas(256, 256);
-  hCtx.fillStyle = '#473e3a';
-  hCtx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 2) {
-    for (let x = 0; x < 256; x += 2) {
-      const fn = fbm(x * 0.14, y * 0.14);
-      hCtx.fillStyle = fn > 0.5 ? 'rgba(255,244,232,0.04)' : 'rgba(16,12,10,0.09)';
+  // 5. Supple Brand Emerald-Slate Matte Headrest Leather (crisp accent!)
+  const [hc, hCtx] = makeCanvas(128, 128);
+  const [hh, hhCtx] = makeCanvas(128, 128);
+  hCtx.fillStyle = '#0e3d37';
+  hCtx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 2) {
+    for (let x = 0; x < 128; x += 2) {
+      const fn = fbm(x * 0.16, y * 0.16);
+      hCtx.fillStyle = fn > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(4,18,16,0.08)';
       hCtx.fillRect(x, y, 2, 2);
-      const hv = Math.round(130 + fn * 75);
+      const hv = Math.round(132 + fn * 65);
       hhCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
       hhCtx.fillRect(x, y, 2, 2);
     }
   }
-  const headrestLeather = packPbr(hc, hh, 0.45, 0.52, 0.72, 0.16);
+  const headrestLeather = packPbr(hc, hh, 0.4, 0.52, 0.72, 0.14);
 
-  // 6. Satin Pearl-Limestone Composite Cabin Wall Liner (procedural micro-noise + subtle panel grain)
-  const [wc, wCtx] = makeCanvas(256, 256);
-  const [wh, whCtx] = makeCanvas(256, 256);
-  wCtx.fillStyle = '#efe9df';
-  wCtx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 2) {
-    for (let x = 0; x < 256; x += 2) {
-      const fn = fbm(x * 0.06, y * 0.06);
-      const tint = Math.round(230 + (fn - 0.5) * 14);
-      wCtx.fillStyle = `rgb(${tint},${tint - 5},${tint - 12})`;
+  // 6. Crisp Architectural White Composite Cabin Wall Liner (25% White!)
+  const [wc, wCtx] = makeCanvas(128, 128);
+  const [wh, whCtx] = makeCanvas(128, 128);
+  wCtx.fillStyle = '#f8f7f3';
+  wCtx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 2) {
+    for (let x = 0; x < 128; x += 2) {
+      const fn = fbm(x * 0.08, y * 0.08);
+      const tint = Math.round(244 + (fn - 0.5) * 8);
+      wCtx.fillStyle = `rgb(${tint},${tint - 1},${tint - 4})`;
       wCtx.fillRect(x, y, 2, 2);
-      const hv = Math.round(115 + fn * 55);
+      const hv = Math.round(120 + fn * 45);
       whCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
       whCtx.fillRect(x, y, 2, 2);
     }
   }
-  const wallLiner = packPbr(wc, wh, 0.85, 0.32, 0.52, 0.14, [6, 3]);
+  const wallLiner = packPbr(wc, wh, 0.5, 0.34, 0.5, 0.1, [6, 3]);
 
   // 7. Rich Glossy Walnut Marquetry Wood Console
   const [wlc, wlCtx] = makeCanvas(256, 256);
@@ -476,73 +476,81 @@ export function createStaticCabinTextures(): StaticCabinTextures {
   }
   const dadoLouver = track(finalizeTexture(dC, [16, 1], true));
 
-  // Warm Champagne-Limestone & Walnut Branded Bulkhead (ZERO giant green wall!)
+  // Balanced White/Beige Marble & Royal Gold Architectural Bulkhead
   const [blkC, blkCtx] = makeCanvas(1024, 512);
   const bhG = blkCtx.createLinearGradient(0, 0, 1024, 512);
-  bhG.addColorStop(0, '#ded5c6');
-  bhG.addColorStop(0.5, '#eae3d6');
-  bhG.addColorStop(1, '#d4c9b7');
+  bhG.addColorStop(0, '#f4efe6');
+  bhG.addColorStop(0.5, '#fcfbf8');
+  bhG.addColorStop(1, '#eae1d2');
   blkCtx.fillStyle = bhG;
   blkCtx.fillRect(0, 0, 1024, 512);
-  // Subtle vertical architectural champagne flutes
-  for (let x = 0; x < 1024; x += 22) {
-    blkCtx.fillStyle = x % 44 === 0 ? 'rgba(255,250,242,0.28)' : 'rgba(130,112,88,0.06)';
-    blkCtx.fillRect(x, 0, 9, 512);
+  for (let x = 0; x < 1024; x += 24) {
+    blkCtx.fillStyle = x % 48 === 0 ? 'rgba(255,255,255,0.45)' : 'rgba(200,169,106,0.08)';
+    blkCtx.fillRect(x, 0, 10, 512);
   }
-  // Thin refined walnut & emerald crest hairline accent
-  blkCtx.fillStyle = '#6c4932';
-  blkCtx.fillRect(280, 204, 464, 3);
-  blkCtx.fillStyle = '#c29c59';
-  blkCtx.fillRect(360, 316, 304, 2);
+  // Crisp outer royal gold frame & emerald center band
+  blkCtx.strokeStyle = '#c8a96a';
+  blkCtx.lineWidth = 6;
+  blkCtx.strokeRect(36, 36, 952, 440);
+  blkCtx.fillStyle = '#0e3d37';
+  blkCtx.fillRect(280, 212, 464, 4);
+  blkCtx.fillStyle = '#c8a96a';
+  blkCtx.fillRect(360, 316, 304, 2.5);
   blkCtx.textAlign = 'center';
-  blkCtx.fillStyle = '#b48b44';
+  blkCtx.fillStyle = '#c8a96a';
   blkCtx.font = 'bold 98px Georgia, serif';
-  blkCtx.fillText('भारत', 512, 182);
-  blkCtx.fillStyle = '#2d333c';
-  blkCtx.font = '600 30px sans-serif';
-  blkCtx.fillText('BHARAT AIRLINES', 512, 266);
-  blkCtx.fillStyle = '#1d5c55';
+  blkCtx.fillText('भारत', 512, 184);
+  blkCtx.fillStyle = '#0e3d37';
+  blkCtx.font = '700 30px sans-serif';
+  blkCtx.fillText('BHARAT AIRLINES', 512, 268);
+  blkCtx.fillStyle = '#7c6a4a';
   blkCtx.font = '600 18px sans-serif';
-  blkCtx.fillText('BOEING 787-9 DREAMLINER', 512, 300);
+  blkCtx.fillText('BOEING 787-9 DREAMLINER', 512, 298);
   const bulkhead = track(finalizeTexture(blkC, undefined, true));
 
-  // Warm Taupe-Bronze & Champagne Gold Jaali Filigree Panel (subtle luxury, NOT heavy green!)
+  // Detailed Architectural White-Beige & Emerald Filigree Divider Panel with Royal Gold Inlay
   const [sfC, sfCtx] = makeCanvas(512, 512);
   const [sfH, sfHCtx] = makeCanvas(512, 512);
   const sfG = sfCtx.createLinearGradient(0, 0, 512, 512);
-  sfG.addColorStop(0, '#5a4d42');
-  sfG.addColorStop(0.5, '#6b5d50');
-  sfG.addColorStop(1, '#4c4036');
+  sfG.addColorStop(0, '#f3eee4');
+  sfG.addColorStop(0.5, '#eae2d3');
+  sfG.addColorStop(1, '#e1d7c4');
   sfCtx.fillStyle = sfG;
   sfCtx.fillRect(0, 0, 512, 512);
+  // Inner emerald silk-inset framed window panel
+  sfCtx.fillStyle = '#0e3d37';
+  sfCtx.fillRect(46, 46, 420, 420);
   sfHCtx.fillStyle = '#707070';
   sfHCtx.fillRect(0, 0, 512, 512);
-  sfCtx.strokeStyle = 'rgba(222, 188, 124, 0.42)';
+  sfCtx.strokeStyle = 'rgba(200, 169, 106, 0.52)';
   sfCtx.lineWidth = 2;
-  sfHCtx.strokeStyle = '#d4d4d4';
+  sfHCtx.strokeStyle = '#dcdcdc';
   sfHCtx.lineWidth = 3;
-  for (let y = 0; y <= 512; y += 64) {
-    for (let x = 0; x <= 512; x += 64) {
+  for (let y = 64; y <= 448; y += 64) {
+    for (let x = 64; x <= 448; x += 64) {
       sfCtx.beginPath();
-      sfCtx.moveTo(x, y - 26);
-      sfCtx.quadraticCurveTo(x + 26, y, x, y + 26);
-      sfCtx.quadraticCurveTo(x - 26, y, x, y - 26);
+      sfCtx.moveTo(x, y - 24);
+      sfCtx.quadraticCurveTo(x + 24, y, x, y + 24);
+      sfCtx.quadraticCurveTo(x - 24, y, x, y - 24);
       sfCtx.stroke();
       sfHCtx.beginPath();
-      sfHCtx.moveTo(x, y - 26);
-      sfHCtx.quadraticCurveTo(x + 26, y, x, y + 26);
-      sfHCtx.quadraticCurveTo(x - 26, y, x, y - 26);
+      sfHCtx.moveTo(x, y - 24);
+      sfHCtx.quadraticCurveTo(x + 24, y, x, y + 24);
+      sfHCtx.quadraticCurveTo(x - 24, y, x, y - 24);
       sfHCtx.stroke();
     }
   }
-  sfCtx.strokeStyle = 'rgba(232, 198, 128, 0.72)';
-  sfCtx.lineWidth = 5;
-  sfCtx.strokeRect(18, 18, 476, 476);
+  sfCtx.strokeStyle = '#c8a96a';
+  sfCtx.lineWidth = 6;
+  sfCtx.strokeRect(46, 46, 420, 420);
+  sfCtx.strokeStyle = 'rgba(200, 169, 106, 0.85)';
+  sfCtx.lineWidth = 3;
+  sfCtx.strokeRect(20, 20, 472, 472);
   sfCtx.save();
   sfCtx.translate(256, 256);
   for (let p = 0; p < 8; p++) {
     sfCtx.rotate(Math.PI / 4);
-    sfCtx.fillStyle = 'rgba(226, 194, 130, 0.25)';
+    sfCtx.fillStyle = 'rgba(200, 169, 106, 0.28)';
     sfCtx.beginPath();
     sfCtx.moveTo(0, -14);
     sfCtx.quadraticCurveTo(18, -42, 0, -76);
@@ -556,24 +564,29 @@ export function createStaticCabinTextures(): StaticCabinTextures {
   sfCtx.fillText('भारत', 0, 2);
   sfCtx.restore();
   const suiteFiligree = track(finalizeTexture(sfC, undefined, true));
-  const suiteFiligreeNormal = track(heightToNormalMap(sfH, 2.2));
+  const suiteFiligreeNormal = track(heightToNormalMap(sfH, 1.8));
 
-  // Soft Warm Slate-Champagne Pleated Silk-Velvet Curtain (NOT heavy green!)
+  // Rich Deep Emerald Silk-Velvet Curtain with Double Royal-Gold Embroidered Hem & Piping
   const [cvC, cvCtx] = makeCanvas(256, 512);
-  const cvG = cvCtx.createLinearGradient(0, 0, 0, 512);
-  cvG.addColorStop(0, '#5a606c');
-  cvG.addColorStop(0.5, '#464d59');
-  cvG.addColorStop(1, '#393f4a');
+  const cvG = cvCtx.createLinearGradient(0, 0, 256, 0);
+  cvG.addColorStop(0, '#0a2d28');
+  cvG.addColorStop(0.22, '#134c44');
+  cvG.addColorStop(0.5, '#0c3630');
+  cvG.addColorStop(0.78, '#16554c');
+  cvG.addColorStop(1, '#092823');
   cvCtx.fillStyle = cvG;
   cvCtx.fillRect(0, 0, 256, 512);
   for (let y = 0; y < 512; y += 2) {
-    cvCtx.fillStyle = y % 4 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.05)';
+    cvCtx.fillStyle = y % 4 === 0 ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.055)';
     cvCtx.fillRect(0, y, 256, 1);
   }
-  cvCtx.fillStyle = 'rgba(224, 188, 114, 0.78)';
-  cvCtx.fillRect(0, 476, 256, 6);
-  cvCtx.fillRect(0, 492, 256, 2);
-  cvCtx.fillRect(240, 0, 5, 512);
+  // Royal-gold embroidered header band, leading edge & double bottom trim
+  cvCtx.fillStyle = '#c8a96a';
+  cvCtx.fillRect(0, 0, 256, 18);
+  cvCtx.fillRect(0, 24, 256, 3);
+  cvCtx.fillRect(0, 470, 256, 8);
+  cvCtx.fillRect(0, 486, 256, 3);
+  cvCtx.fillRect(242, 0, 6, 512);
   const curtainVelvet = track(finalizeTexture(cvC, undefined, true));
 
   // Emirates / SIA Flagship Economy Rear Detail

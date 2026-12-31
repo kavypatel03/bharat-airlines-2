@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { BookingOrder, FlightSchedule } from '../models/Commercial';
 import { postJournalEntry } from '../core/doubleEntryEngine';
+import { resolveCabinFare, type CabinClass } from '../core/cabinPricing';
 import type { AirlineAgent } from './types';
 
 type Segment = 'STUDENT' | 'FAMILY' | 'CORPORATE' | 'SENIOR' | 'TOURIST' | 'MIGRANT_WORKER';
@@ -53,8 +54,16 @@ export const demandAgent: AirlineAgent = {
     for (let i = 0; i < maxAttempts; i++) {
       const flight = flights[(i + Math.floor(ctx.simTime.getTime() / 60_000)) % flights.length];
       const seg = SEGMENTS[(i + ctx.simTime.getUTCHours()) % SEGMENTS.length];
-      const taxINR = Math.round((flight.baseFareINR * flight.gstRatePct) / 100);
-      const totalINR = flight.baseFareINR + taxINR;
+      const cabinClass: CabinClass =
+        seg.type === 'CORPORATE'
+          ? i % 2 === 0 ? 'BUSINESS' : 'PREMIUM_ECONOMY'
+          : seg.type === 'TOURIST' && i % 2 === 1
+            ? 'PREMIUM_ECONOMY'
+            : 'ECONOMY';
+      const quote = resolveCabinFare(flight, cabinClass);
+      const baseFareINR = quote.baseFareINR;
+      const taxINR = quote.taxINR;
+      const totalINR = quote.totalPriceWithTaxesINR;
       const competitorINR = Math.round(totalINR * 1.05);
       const prob = logisticChoiceProb(totalINR, competitorINR, seg);
 
@@ -69,7 +78,7 @@ export const demandAgent: AirlineAgent = {
         const pnr = makeSimPnr();
         const je = await postJournalEntry({
           simDate: ctx.simTime,
-          description: `ML simulated ticket (${seg.type}) on ${flight.flightNumber} PNR ${pnr}`,
+          description: `ML simulated ticket (${seg.type}, ${cabinClass}) on ${flight.flightNumber} PNR ${pnr}`,
           sourceModule: 'ML_DEMAND_SIM',
           referenceType: 'BOOKING',
           referenceId: pnr,
@@ -78,8 +87,8 @@ export const demandAgent: AirlineAgent = {
           dataLabel: 'SIMULATED',
           lines: [
             { accountCode: '1010', debitINR: totalINR, creditINR: 0, memo: 'Simulated cash received' },
-            { accountCode: '2100', debitINR: 0, creditINR: flight.baseFareINR, memo: 'Deferred ticket revenue' },
-            { accountCode: '2200', debitINR: 0, creditINR: taxINR, memo: 'GST payable' },
+            { accountCode: '2100', debitINR: 0, creditINR: baseFareINR, memo: `Deferred ticket revenue (${cabinClass})` },
+            { accountCode: '2200', debitINR: 0, creditINR: taxINR, memo: `GST payable (${quote.gstRatePct}%)` },
           ],
         });
 
@@ -92,7 +101,8 @@ export const demandAgent: AirlineAgent = {
           customerEmail: `${seg.type.toLowerCase()}.sim@bharatairlines.local`,
           passengers: [{ fullName: `${seg.type.replace('_', ' ')} Traveller (ML)` }],
           seatCount: 1,
-          baseFareINR: flight.baseFareINR,
+          cabinClass,
+          baseFareINR,
           taxINR,
           totalINR,
           paymentStatus: 'CAPTURED',
@@ -104,8 +114,8 @@ export const demandAgent: AirlineAgent = {
         booked += 1;
         await ctx.log({
           action: 'TICKET_BOOKED',
-          reason: `${seg.type} chose ${flight.flightNumber} (p=${(prob * 100).toFixed(0)}% vs competitor INR ${competitorINR}).`,
-          inputs: { flightNumber: flight.flightNumber, segment: seg.type, totalINR, competitorINR },
+          reason: `${seg.type} (${cabinClass}) chose ${flight.flightNumber} (p=${(prob * 100).toFixed(0)}% vs competitor INR ${competitorINR}).`,
+          inputs: { flightNumber: flight.flightNumber, segment: seg.type, cabinClass, totalINR, competitorINR },
           result: { pnr, journalEntryNumber: je.entryNumber },
           dataLabel: 'SIMULATED',
         });

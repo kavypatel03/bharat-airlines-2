@@ -124,6 +124,7 @@ export interface IBookingOrder extends Document {
     seatNumber?: string;
   }>;
   seatCount: number;
+  cabinClass?: 'ECONOMY' | 'PREMIUM_ECONOMY' | 'BUSINESS';
   baseFareINR: number;
   taxINR: number;
   totalINR: number;
@@ -167,6 +168,7 @@ const BookingOrderSchema = new Schema<IBookingOrder>(
       },
     ],
     seatCount: { type: Number, required: true, min: 1 },
+    cabinClass: { type: String, enum: ['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS'], default: 'ECONOMY' },
     baseFareINR: { type: Number, required: true, min: 0 },
     taxINR: { type: Number, required: true, min: 0 },
     totalINR: { type: Number, required: true, min: 0 },

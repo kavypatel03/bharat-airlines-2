@@ -1,13 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { X, Sparkles, Compass, Play, Camera } from 'lucide-react';
+import { X, Sparkles, Compass, Play, Camera, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DreamlinerCabinScene, MOOD_PRESETS, type MoodKey } from './DreamlinerCabinScene';
 
 interface CameraPreset {
@@ -38,90 +33,11 @@ function makePreset(
 }
 
 const STOPS: CameraPreset[] = [
-  makePreset('Royal Business', '1-2-1 Open Suites · Nose Front', [4.66, 1.44, 0.92], [3.35, 0.88, 1.98]),
+  makePreset('Royal Business', '1-2-1 Suites · Nose Front', [4.66, 1.44, 0.92], [3.35, 0.88, 1.98]),
   makePreset('Premium Economy', '2-2-2 Layout · 42.5" Pitch', [10.22, 1.44, 0.98], [12.45, 0.80, 0.15]),
-  makePreset('Flagship Economy', '3-3-3 · 34" Pitch & Live AD', [22.45, 1.42, 1.02], [18.25, 0.98, 1.30]),
-  makePreset('Class Dividers', 'Curtained Arch & Full Walk', [12.15, 1.40, 0.96], [9.95, 1.12, 0.18]),
+  makePreset('Flagship Economy', '3-3-3 · 34" Pitch', [22.45, 1.42, 1.02], [18.25, 0.98, 1.30]),
+  makePreset('Class Dividers', 'Emerald Curtain & Arch', [12.15, 1.40, 0.96], [9.95, 1.12, 0.18]),
 ];
-
-const ColorGradeShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uTint: { value: new THREE.Color('#fff3e4') },
-    uSat: { value: 1.06 },
-    uContrast: { value: 1.07 },
-    uVignette: { value: 0.24 },
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: `
-    uniform sampler2D tDiffuse;
-    uniform vec3 uTint;
-    uniform float uSat;
-    uniform float uContrast;
-    uniform float uVignette;
-    varying vec2 vUv;
-    void main() {
-      vec4 texel = texture2D(tDiffuse, vUv);
-      vec3 col = texel.rgb;
-      col = (col - 0.5) * uContrast + 0.5;
-      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(luma), col, uSat);
-      col *= uTint;
-      vec2 d = vUv - 0.5;
-      float vig = 1.0 - dot(d, d) * uVignette * 2.0;
-      col *= clamp(vig, 0.65, 1.0);
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), texel.a);
-    }
-  `,
-};
-
-/**
- * Film-grade post-processing pipeline: RenderPass -> Soft Bloom -> Filmic Color Grading & Vignette -> OutputPass (ACES)
- */
-function PostFxComposer({ mood }: { mood: MoodKey }) {
-  const { gl, scene, camera, size } = useThree();
-  const preset = MOOD_PRESETS[mood];
-
-  const pipeline = useMemo(() => {
-    const composer = new EffectComposer(gl);
-    composer.addPass(new RenderPass(scene, camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(size.width, size.height), preset.bloomStrength, 0.55, 0.88);
-    composer.addPass(bloom);
-    const grade = new ShaderPass(ColorGradeShader);
-    composer.addPass(grade);
-    composer.addPass(new OutputPass());
-    return { composer, bloom, grade };
-  }, [gl, scene, camera]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    pipeline.composer.setSize(size.width, size.height);
-    pipeline.bloom.setSize(size.width, size.height);
-  }, [pipeline, size]);
-
-  useEffect(() => {
-    pipeline.bloom.strength = preset.bloomStrength;
-    pipeline.grade.uniforms.uTint.value.set(preset.gradeTint);
-    pipeline.grade.uniforms.uSat.value = preset.gradeSat;
-    pipeline.grade.uniforms.uContrast.value = preset.gradeContrast;
-    gl.toneMappingExposure = preset.exposure;
-  }, [pipeline, preset, gl]);
-
-  useEffect(() => () => {
-    pipeline.composer.dispose();
-  }, [pipeline]);
-
-  useFrame(() => {
-    pipeline.composer.render();
-  }, 1);
-
-  return null;
-}
 
 interface RigTarget {
   x: number;
@@ -132,34 +48,48 @@ interface RigTarget {
   instant: boolean;
 }
 
+/**
+ * Silky 120Hz mobile-friendly camera rig:
+ * Uses real clientX/clientY deltas (fixes broken movementX on iOS/Android!) + smooth inertia damping.
+ */
 function CabinCameraRig({ target }: { target: React.RefObject<RigTarget> }) {
   const { camera, gl } = useThree();
-  const look = useRef({ yaw: STOPS[0].yaw, pitch: STOPS[0].pitch });
+  const look = useRef({ yaw: STOPS[0].yaw, pitch: STOPS[0].pitch, targetYaw: STOPS[0].yaw, targetPitch: STOPS[0].pitch });
 
   useEffect(() => {
     const el = gl.domElement;
-    let drag = false;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+
     const down = (e: PointerEvent) => {
-      drag = true;
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
       el.setPointerCapture(e.pointerId);
     };
     const up = () => {
-      drag = false;
+      dragging = false;
     };
     const move = (e: PointerEvent) => {
-      if (!drag) return;
-      look.current.yaw -= e.movementX * 0.004;
-      look.current.pitch = Math.max(-0.75, Math.min(0.65, look.current.pitch - e.movementY * 0.004));
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      look.current.targetYaw -= dx * 0.0046;
+      look.current.targetPitch = Math.max(-0.72, Math.min(0.62, look.current.targetPitch - dy * 0.0042));
     };
     const step = (d: number) => {
-      const dirX = -Math.sin(look.current.yaw);
-      target.current.x = Math.max(0.8, Math.min(25.1, target.current.x + dirX * d));
+      const dirX = -Math.sin(look.current.targetYaw);
+      target.current.x = Math.max(0.9, Math.min(25.1, target.current.x + dirX * d));
     };
-    const wheel = (e: WheelEvent) => step(e.deltaY < 0 ? 0.65 : -0.65);
+    const wheel = (e: WheelEvent) => step(e.deltaY < 0 ? 0.72 : -0.72);
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') step(0.85);
-      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') step(-0.85);
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') step(0.95);
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') step(-0.95);
     };
+
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
@@ -178,16 +108,21 @@ function CabinCameraRig({ target }: { target: React.RefObject<RigTarget> }) {
 
   useFrame((_, dt) => {
     const t = target.current;
+    const clampedDt = Math.min(dt, 0.05);
+    const smooth = 1 - Math.exp(-10 * clampedDt);
     if (t.instant) {
       camera.position.set(t.x, t.y, t.z);
       look.current.yaw = t.yaw;
       look.current.pitch = t.pitch;
+      look.current.targetYaw = t.yaw;
+      look.current.targetPitch = t.pitch;
       t.instant = false;
     } else {
-      const alpha = Math.min(1, dt * 8);
-      camera.position.x += (t.x - camera.position.x) * alpha;
-      camera.position.y += (t.y - camera.position.y) * alpha;
-      camera.position.z += (t.z - camera.position.z) * alpha;
+      camera.position.x += (t.x - camera.position.x) * smooth;
+      camera.position.y += (t.y - camera.position.y) * smooth;
+      camera.position.z += (t.z - camera.position.z) * smooth;
+      look.current.yaw += (look.current.targetYaw - look.current.yaw) * smooth;
+      look.current.pitch += (look.current.targetPitch - look.current.pitch) * smooth;
     }
     camera.rotation.order = 'YXZ';
     camera.rotation.set(look.current.pitch, look.current.yaw, 0);
@@ -197,6 +132,7 @@ function CabinCameraRig({ target }: { target: React.RefObject<RigTarget> }) {
 }
 
 export function CabinTourModal({ onClose }: { onClose: () => void }) {
+  const isMobile = typeof window !== 'undefined' && (window.innerWidth <= 768 || navigator.maxTouchPoints > 0);
   const target = useRef<RigTarget>({
     x: STOPS[0].x,
     y: STOPS[0].y,
@@ -206,7 +142,7 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
     instant: true,
   });
   const [active, setActive] = useState(0);
-  const [mood, setMood] = useState<MoodKey>('SUNSET');
+  const [mood, setMood] = useState<MoodKey>('BOARDING');
   const [showCycles, setShowCycles] = useState(false);
 
   useEffect(() => {
@@ -223,8 +159,12 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
   const jumpTo = (i: number) => {
     const s = STOPS[i];
     setShowCycles(false);
-    target.current = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, instant: true };
+    target.current = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, instant: false };
     setActive(i);
+  };
+
+  const walkAisle = (delta: number) => {
+    target.current.x = Math.max(0.9, Math.min(25.1, target.current.x + delta));
   };
 
   return (
@@ -232,61 +172,58 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
       role="dialog"
       aria-modal="true"
       aria-label="Boeing 787-9 Dreamliner 3D cabin tour"
-      style={{ position: 'fixed', inset: 0, zIndex: 9999, background: '#141a24' }}
+      style={{ position: 'fixed', inset: 0, zIndex: 9999, background: '#0e2824' }}
     >
+      {/* Direct native WebGL + ACES Filmic (ZERO EffectComposer multi-pass lag -> 120fps ready on mobile!) */}
       <Canvas
-        shadows="percentage"
-        dpr={[1, 2]}
-        camera={{ fov: 56, near: 0.08, far: 60, position: [STOPS[0].x, STOPS[0].y, STOPS[0].z] }}
+        shadows={!isMobile}
+        dpr={isMobile ? [1, 1.5] : [1, 2]}
+        camera={{ fov: isMobile ? 64 : 56, near: 0.1, far: 58, position: [STOPS[0].x, STOPS[0].y, STOPS[0].z] }}
         gl={{
           antialias: true,
+          powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: MOOD_PRESETS[mood].exposure,
         }}
         style={{ touchAction: 'none' }}
       >
-        {/* Multi-zone procedural HDRI Sky & Studio Reflections (zero external downloads!) */}
-        <Environment resolution={512} frames={1} environmentIntensity={mood === 'NIGHT' ? 0.55 : 0.92}>
-          {/* Zenith sky dome */}
-          <Lightformer form="ring" intensity={mood === 'NIGHT' ? 0.8 : 2.2} position={[0, 10, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[26, 26, 1]} color={mood === 'NIGHT' ? '#2c4f82' : '#d8e8ff'} />
-          {/* Overhead cabin cove specular strip */}
-          <Lightformer form="rect" intensity={2.6} position={[0, 6, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[24, 5, 1]} color="#fff5e4" />
-          {/* Golden sunset horizon key card */}
-          <Lightformer form="circle" intensity={mood === 'SUNSET' ? 4.5 : 2.0} position={[0, 2, 11]} rotation={[0, Math.PI, 0]} scale={7} color={mood === 'SUNSET' ? '#ffc27e' : '#e6f2ff'} />
-          {/* Cool fill sky from opposite windows */}
-          <Lightformer form="rect" intensity={1.4} position={[0, 2.5, -10]} rotation={[0, 0, 0]} scale={[18, 4, 1]} color={mood === 'NIGHT' ? '#1e3358' : '#cfe3ff'} />
-          {/* Warm floor bounce */}
-          <Lightformer form="rect" intensity={0.75} position={[0, -5, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[22, 8, 1]} color="#6c635c" />
+        <Environment resolution={isMobile ? 128 : 256} frames={1} environmentIntensity={mood === 'NIGHT' ? 0.55 : 0.88}>
+          <Lightformer form="rect" intensity={2.2} position={[0, 7, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[24, 6, 1]} color="#fffaf2" />
+          <Lightformer form="circle" intensity={mood === 'SUNSET' ? 3.5 : 1.8} position={[0, 2, 11]} rotation={[0, Math.PI, 0]} scale={7} color={mood === 'SUNSET' ? '#ffd09c' : '#e8f3ff'} />
+          <Lightformer form="rect" intensity={1.3} position={[0, 2.5, -10]} rotation={[0, 0, 0]} scale={[18, 4, 1]} color={mood === 'NIGHT' ? '#1e3358' : '#dceaff'} />
         </Environment>
 
-        <DreamlinerCabinScene mood={mood} />
+        <DreamlinerCabinScene mood={mood} isMobile={isMobile} />
         <CabinCameraRig target={target} />
-        <PostFxComposer mood={mood} />
       </Canvas>
 
-      {/* Blender 5.3.1 Cycles Rendered Still Overlay */}
+      {/* Studio Ray-Traced Render Overlay */}
       {showCycles && (
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(10, 14, 22, 0.94)',
+            background: 'rgba(10, 22, 20, 0.94)',
             display: 'grid',
             placeItems: 'center',
-            padding: '76px 24px 116px',
+            padding: '76px 20px 120px',
             zIndex: 20,
           }}
         >
-          <div style={{ maxWidth: 'min(92vw, 1180px)', display: 'grid', gap: 10 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#f5efe2' }}>
-              <strong>Blender 5.3.1 Cycles Ray-Traced Render (`Bharat_Airlines_7880_Ultra_Rendered.blend` · AgX + HDR Sky)</strong>
-              <button type="button" onClick={() => setShowCycles(false)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #c9a86a', background: 'transparent', color: '#f5efe2', cursor: 'pointer' }}>
+          <div style={{ maxWidth: 'min(92vw, 1120px)', display: 'grid', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#f8f6f0', flexWrap: 'wrap', gap: 8 }}>
+              <strong style={{ fontSize: 13 }}>Studio Ray-Traced Render · Boeing 787-9 Dreamliner</strong>
+              <button
+                type="button"
+                onClick={() => setShowCycles(false)}
+                style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #c8a96a', background: 'transparent', color: '#f8f6f0', cursor: 'pointer', fontSize: 12 }}
+              >
                 Back to Live 3D Tour
               </button>
             </div>
             <img
               src="/renders/cycles_business.png"
-              alt="Blender Cycles ray-traced render of Bharat Airlines Boeing 787-9 cabin"
+              alt="Studio ray-traced render of Bharat Airlines Boeing 787-9 cabin"
               style={{ width: '100%', borderRadius: 12, border: '1px solid rgba(200,169,106,0.45)', display: 'block' }}
             />
           </div>
@@ -297,13 +234,13 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
       <div
         style={{
           position: 'absolute',
-          top: 16,
-          left: 16,
-          right: 16,
+          top: 12,
+          left: 12,
+          right: 12,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'flex-start',
-          gap: 12,
+          gap: 10,
           pointerEvents: 'none',
           zIndex: 30,
         }}
@@ -311,58 +248,60 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
         <div
           style={{
             pointerEvents: 'auto',
-            padding: '10px 16px',
+            padding: '8px 14px',
             borderRadius: 12,
-            background: 'rgba(14, 20, 30, 0.84)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(210, 174, 122, 0.45)',
-            color: '#f7f1e6',
+            background: 'rgba(10, 46, 42, 0.88)',
+            backdropFilter: 'blur(10px)',
+            border: '1px solid rgba(200, 169, 106, 0.5)',
+            color: '#f9f8f4',
+            maxWidth: 'calc(100vw - 120px)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Compass size={15} color="#d2b06f" />
-            <strong style={{ fontSize: 14, letterSpacing: '0.02em' }}>Boeing 787-9 Dreamliner · PBR Rendered (1-2-1 · 2-2-2 · 3-3-3)</strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <Compass size={14} color="#e5c57f" />
+            <strong style={{ fontSize: 13, letterSpacing: '0.01em' }}>Boeing 787-9 · Smooth 3D Cabin Tour</strong>
           </div>
-          <div style={{ fontSize: 11.5, color: '#bcc6d4', marginTop: 2, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ fontSize: 11, color: '#cfe0dc', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <span>{STOPS[active].name} · {STOPS[active].subtitle}</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#e8c882' }}>
-              <Play size={10} fill="#e8c882" /> Live AD · HDRI + Normal/Roughness/AO
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#e5c57f' }}>
+              <Play size={9} fill="#e5c57f" /> Live IFE
             </span>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, pointerEvents: 'auto' }}>
+        <div style={{ display: 'flex', gap: 6, pointerEvents: 'auto' }}>
           <button
             type="button"
             onClick={() => setShowCycles((v) => !v)}
+            className="hide-mobile"
             style={{
-              height: 40,
-              padding: '0 14px',
+              height: 38,
+              padding: '0 12px',
               borderRadius: 10,
-              border: '1px solid rgba(210, 174, 122, 0.55)',
-              background: showCycles ? '#c9a86a' : 'rgba(14, 20, 30, 0.86)',
-              color: showCycles ? '#121822' : '#f7f1e6',
+              border: '1px solid rgba(200, 169, 106, 0.55)',
+              background: showCycles ? '#c8a96a' : 'rgba(10, 46, 42, 0.88)',
+              color: showCycles ? '#0a2e2a' : '#f9f8f4',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 5,
               fontSize: 12,
               fontWeight: 700,
               cursor: 'pointer',
             }}
           >
-            <Camera size={14} /> Cycles Render
+            <Camera size={14} /> Studio Still
           </button>
           <button
             type="button"
             aria-label="Close cabin tour"
             onClick={onClose}
             style={{
-              width: 40,
-              height: 40,
+              width: 38,
+              height: 38,
               borderRadius: 10,
-              border: '1px solid rgba(200, 169, 106, 0.55)',
-              background: 'rgba(14, 20, 30, 0.86)',
-              color: '#f7f1e6',
+              border: '1px solid rgba(200, 169, 106, 0.6)',
+              background: 'rgba(10, 46, 42, 0.9)',
+              color: '#f9f8f4',
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',
@@ -373,41 +312,42 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      {/* Bottom Controls Dock */}
+      {/* Bottom Controls Dock (compact & mobile-ready with ‹ / › walk buttons) */}
       <div
         style={{
           position: 'absolute',
-          bottom: 18,
+          bottom: 14,
           left: '50%',
           transform: 'translateX(-50%)',
           width: 'min(95vw, 880px)',
-          padding: '12px 14px',
-          borderRadius: 16,
-          background: 'rgba(14, 20, 30, 0.86)',
-          backdropFilter: 'blur(14px)',
-          border: '1px solid rgba(200, 169, 106, 0.42)',
+          padding: '10px 12px',
+          borderRadius: 14,
+          background: 'rgba(10, 46, 42, 0.9)',
+          backdropFilter: 'blur(12px)',
+          border: '1px solid rgba(200, 169, 106, 0.45)',
           display: 'grid',
-          gap: 10,
-          color: '#f7f1e6',
+          gap: 8,
+          color: '#f9f8f4',
           zIndex: 30,
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 5, overflowX: 'auto', maxWidth: '100%' }}>
             {STOPS.map((s, i) => (
               <button
                 key={s.name}
                 type="button"
                 onClick={() => jumpTo(i)}
                 style={{
-                  padding: '8px 13px',
-                  borderRadius: 9,
-                  border: i === active ? '1px solid #d2b06f' : '1px solid rgba(255,255,255,0.18)',
-                  background: i === active ? '#c9a86a' : 'rgba(255,255,255,0.06)',
-                  color: i === active ? '#121822' : '#f7f1e6',
-                  fontSize: 12,
+                  padding: '6px 11px',
+                  borderRadius: 8,
+                  border: i === active ? '1px solid #e5c57f' : '1px solid rgba(255,255,255,0.2)',
+                  background: i === active ? '#c8a96a' : 'rgba(255,255,255,0.08)',
+                  color: i === active ? '#0a2e2a' : '#f9f8f4',
+                  fontSize: 11.5,
                   fontWeight: 700,
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {s.name}
@@ -415,22 +355,39 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
             ))}
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-            <Sparkles size={13} color="#e8c882" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => walkAisle(-1.6)}
+              aria-label="Walk forward"
+              style={{ width: 28, height: 28, borderRadius: 7, border: '1px solid rgba(200,169,106,0.45)', background: 'rgba(255,255,255,0.08)', color: '#f9f8f4', display: 'grid', placeItems: 'center', cursor: 'pointer' }}
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => walkAisle(1.6)}
+              aria-label="Walk aft"
+              style={{ width: 28, height: 28, borderRadius: 7, border: '1px solid rgba(200,169,106,0.45)', background: 'rgba(255,255,255,0.08)', color: '#f9f8f4', display: 'grid', placeItems: 'center', cursor: 'pointer' }}
+            >
+              <ChevronRight size={14} />
+            </button>
+            <Sparkles size={12} color="#e5c57f" style={{ marginLeft: 4 }} />
             {(Object.keys(MOOD_PRESETS) as MoodKey[]).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMood(m)}
                 style={{
-                  padding: '6px 10px',
-                  borderRadius: 8,
-                  border: mood === m ? '1px solid #8cc4f5' : '1px solid rgba(255,255,255,0.16)',
-                  background: mood === m ? 'rgba(140,196,245,0.22)' : 'transparent',
-                  color: mood === m ? '#cfe7ff' : '#d5dce4',
-                  fontSize: 11,
+                  padding: '5px 9px',
+                  borderRadius: 7,
+                  border: mood === m ? '1px solid #e5c57f' : '1px solid rgba(255,255,255,0.18)',
+                  background: mood === m ? 'rgba(200,169,106,0.22)' : 'transparent',
+                  color: mood === m ? '#f5dfaa' : '#cfe0dc',
+                  fontSize: 10.5,
                   fontWeight: 600,
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {MOOD_PRESETS[m].label}
@@ -438,9 +395,8 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         </div>
-
-        <p style={{ margin: 0, textAlign: 'center', fontSize: 11.5, color: '#a5b2c2' }}>
-          Drag to look around · Scroll or press ↑/↓ (W/S) to walk down the aisle · Click Cycles Render for Blender ray-traced still
+        <p style={{ margin: 0, textAlign: 'center', fontSize: 10.5, color: '#b5ccc6' }}>
+          Swipe or drag to look around · Use ‹ / › or scroll to walk the aisle · Esc to close
         </p>
       </div>
     </div>

@@ -11,6 +11,12 @@ import { postJournalEntry } from '../core/doubleEntryEngine';
 import { recordAuditEvent } from '../core/auditEngine';
 import { computeRotationParams, deriveReturnFlightNumber } from '../core/workflowEngine';
 import {
+  buildCabinFareBuckets,
+  buildCabinFaresMap,
+  normalizeCabinParam,
+  resolveCabinFare,
+} from '../core/cabinPricing';
+import {
   airportLocalDate,
   buildConnections,
   connectionLayoverMinutes,
@@ -35,6 +41,8 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
     aircraftModel: z.string().min(3),
     seatsTotal: z.number().int().min(10).max(500),
     baseFareINR: z.number().positive(),
+    premiumEconomyFareINR: z.number().positive().optional(),
+    businessFareINR: z.number().positive().optional(),
     gstRatePct: z.number().min(0).max(28).default(5),
     createReturnLeg: z.boolean().optional().default(false),
   }).superRefine((flight, context) => {
@@ -78,7 +86,11 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
     return;
   }
 
-  const { createReturnLeg, ...flightData } = parsed.data;
+  const { createReturnLeg, premiumEconomyFareINR, businessFareINR, ...flightData } = parsed.data;
+  const fareBuckets = buildCabinFareBuckets(flightData.baseFareINR, flightData.seatsTotal, {
+    premiumEconomyFareINR,
+    businessFareINR,
+  });
   const flight = await FlightSchedule.create({
     ...flightData,
     flightNumber: flightData.flightNumber.toUpperCase(),
@@ -88,6 +100,7 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
     departureUtc: new Date(flightData.departureUtc),
     arrivalUtc: new Date(flightData.arrivalUtc),
     seatsAvailable: flightData.seatsTotal,
+    fareBuckets,
     status: 'SCHEDULED',
     dataLabel: 'MANUAL',
   });
@@ -114,6 +127,7 @@ phase4Router.post('/flights', requireAuth, requireRoles('MD', 'STATION_MANAGER')
           seatsAvailable: flight.seatsTotal,
           baseFareINR: flight.baseFareINR,
           gstRatePct: flight.gstRatePct,
+          fareBuckets,
           status: 'SCHEDULED',
           dataLabel: 'MANUAL',
         },
@@ -172,6 +186,7 @@ phase4Router.get('/public/flights/search', async (req, res) => {
   };
 
   const bookableOnly = req.query.bookableOnly === '1' || req.query.bookableOnly === 'true';
+  const requestedCabin = normalizeCabinParam(req.query.cabin);
 
   // Single MongoDB round-trip for city-pair search (serves both direct + 1-stop hub connections — 2x faster!)
   let flights;
@@ -198,8 +213,17 @@ phase4Router.get('/public/flights/search', async (req, res) => {
   }
 
   const price = (f: (typeof flights)[number]) => {
-    const taxINR = Math.round((f.baseFareINR * f.gstRatePct) / 100);
-    return { ...f, taxINR, totalPriceWithTaxesINR: f.baseFareINR + taxINR };
+    const cabinFares = buildCabinFaresMap(f);
+    const selected = cabinFares[requestedCabin];
+    return {
+      ...f,
+      baseFareINR: selected.baseFareINR,
+      gstRatePct: selected.gstRatePct,
+      taxINR: selected.taxINR,
+      totalPriceWithTaxesINR: selected.totalPriceWithTaxesINR,
+      cabinClass: requestedCabin,
+      cabinFares,
+    };
   };
 
   let payload = flights.map(price);
@@ -209,7 +233,7 @@ phase4Router.get('/public/flights/search', async (req, res) => {
 
   let connections: ReturnType<typeof buildConnections> = [];
   if (origin && destination && origin !== destination) {
-    connections = buildConnections(origin, destination, inventory as ScheduleLeg[], travelDate || undefined);
+    connections = buildConnections(origin, destination, inventory as ScheduleLeg[], travelDate || undefined, requestedCabin);
   }
 
   const offers = [
@@ -224,6 +248,8 @@ phase4Router.get('/public/flights/search', async (req, res) => {
       baseFareINR: f.baseFareINR,
       taxINR: f.taxINR,
       totalPriceWithTaxesINR: f.totalPriceWithTaxesINR,
+      cabinClass: requestedCabin,
+      cabinFares: f.cabinFares,
       legs: [f],
     })),
     ...connections.map((c) => ({
@@ -237,6 +263,8 @@ phase4Router.get('/public/flights/search', async (req, res) => {
       baseFareINR: c.baseFareINR,
       taxINR: c.taxINR,
       totalPriceWithTaxesINR: c.totalPriceWithTaxesINR,
+      cabinClass: requestedCabin,
+      cabinFares: c.cabinFares,
       legs: c.legs,
     })),
   ].sort((a, b) => a.stops - b.stops || a.elapsedMinutes - b.elapsedMinutes || a.totalPriceWithTaxesINR - b.totalPriceWithTaxesINR);
@@ -315,6 +343,7 @@ phase4Router.post(
     const schema = z.object({
       flightScheduleId: z.string().min(12).optional(),
       flightScheduleIds: z.array(z.string().min(12)).min(1).max(2).optional(),
+      cabinClass: z.enum(['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS']).default('ECONOMY'),
       customerEmail: z.string().email(),
       passengers: z
         .array(
@@ -409,11 +438,10 @@ phase4Router.post(
       reservedLegs.push(reserved);
     }
 
-    const baseFareINR = reservedLegs.reduce((sum, leg) => sum + leg.baseFareINR * seatCount, 0);
-    const taxINR = reservedLegs.reduce(
-      (sum, leg) => sum + Math.round((leg.baseFareINR * leg.gstRatePct) / 100) * seatCount,
-      0
-    );
+    const cabinClass = parsed.data.cabinClass;
+    const legQuotes = reservedLegs.map((leg) => resolveCabinFare(leg, cabinClass));
+    const baseFareINR = legQuotes.reduce((sum, q) => sum + q.baseFareINR * seatCount, 0);
+    const taxINR = legQuotes.reduce((sum, q) => sum + q.taxINR * seatCount, 0);
     const totalINR = baseFareINR + taxINR;
     let booking;
     try {
@@ -439,6 +467,7 @@ phase4Router.post(
           dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : undefined,
         })),
         seatCount,
+        cabinClass,
         baseFareINR,
         taxINR,
         totalINR,

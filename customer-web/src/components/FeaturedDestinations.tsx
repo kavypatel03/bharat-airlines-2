@@ -212,10 +212,13 @@ export function FeaturedDestinations({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', borderTop: '1px solid var(--border)', paddingTop: 12, marginTop: 'auto' }}>
                     <div>
                       <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: 'var(--ink-muted)' }}>
-                        From (incl. GST)
+                        Economy from (incl. GST)
                       </div>
                       <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--brand)' }}>
                         ₹{minFareINR.toLocaleString('en-IN')}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: 'var(--ink-secondary)' }}>
+                        Prem Eco &amp; Business available
                       </div>
                     </div>
 

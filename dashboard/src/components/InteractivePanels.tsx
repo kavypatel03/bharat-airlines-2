@@ -33,6 +33,9 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
   const [model, setModel] = useState('A350-900');
   const [seats, setSeats] = useState(280);
   const [fare, setFare] = useState(18500);
+  const [peFare, setPeFare] = useState<number>(Math.round(18500 * 1.95));
+  const [bizFare, setBizFare] = useState<number>(Math.round(18500 * 3.4));
+  const [customClassFares, setCustomClassFares] = useState(false);
   const [departureUtc, setDepartureUtc] = useState(() =>
     new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 16)
   );
@@ -78,6 +81,8 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
           aircraftModel: model,
           seatsTotal: Number(seats),
           baseFareINR: Number(fare),
+          premiumEconomyFareINR: Number(peFare),
+          businessFareINR: Number(bizFare),
           gstRatePct: 5,
           createReturnLeg,
         }),
@@ -148,8 +153,58 @@ export function PublishFlightPanel({ apiFetch, onDone }: { apiFetch: ApiFn; onDo
           )}
         </div>
         <div><label style={labelStyle}>Seats</label><input className="input" type="number" min={10} max={500} value={seats} onChange={(e) => setSeats(Number(e.target.value))} required /></div>
-        <div><label style={labelStyle}>Base Fare (₹)</label><input className="input" type="number" min={1000} value={fare} onChange={(e) => setFare(Number(e.target.value))} required /></div>
+        <div>
+          <label style={labelStyle}>Economy Base (₹ · 5% GST)</label>
+          <input
+            className="input"
+            type="number"
+            min={1000}
+            value={fare}
+            onChange={(e) => {
+              const nextEco = Number(e.target.value);
+              setFare(nextEco);
+              if (!customClassFares) {
+                setPeFare(Math.round(nextEco * 1.95));
+                setBizFare(Math.round(nextEco * 3.4));
+              }
+            }}
+            required
+          />
+        </div>
+        <div>
+          <label style={labelStyle}>Prem Eco Base (₹ · 12% GST)</label>
+          <input
+            className="input"
+            type="number"
+            min={1500}
+            value={peFare}
+            onChange={(e) => {
+              setCustomClassFares(true);
+              setPeFare(Number(e.target.value));
+            }}
+            required
+          />
+        </div>
+        <div>
+          <label style={labelStyle}>Business Base (₹ · 12% GST)</label>
+          <input
+            className="input"
+            type="number"
+            min={2500}
+            value={bizFare}
+            onChange={(e) => {
+              setCustomClassFares(true);
+              setBizFare(Number(e.target.value));
+            }}
+            required
+          />
+        </div>
         <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Publishing...' : 'Publish Live Flight'}</button>
+      </div>
+      <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--text-muted)' }}>
+        Customer Web Totals (incl. GST): Economy <strong style={{ color: 'var(--text)' }}>₹{Math.round(fare * 1.05).toLocaleString('en-IN')}</strong>
+        {' · '}Prem Eco <strong style={{ color: 'var(--text)' }}>₹{Math.round(peFare * 1.12).toLocaleString('en-IN')}</strong>
+        {' · '}Business <strong style={{ color: 'var(--text)' }}>₹{Math.round(bizFare * 1.12).toLocaleString('en-IN')}</strong>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text)', cursor: 'pointer' }}>

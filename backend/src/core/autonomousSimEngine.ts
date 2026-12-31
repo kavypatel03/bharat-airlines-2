@@ -5,6 +5,7 @@ import { AircraftTail } from '../models/Airworthiness';
 import { SimulationClock } from '../models/SimulationClock';
 import { evaluateApprovalRequirement, type PolicyActionCategory } from '../models/ApprovalPolicy';
 import { computeTrialBalance, postJournalEntry } from './doubleEntryEngine';
+import { resolveCabinFare, type CabinClass } from './cabinPricing';
 
 type Segment = 'STUDENT' | 'FAMILY' | 'CORPORATE' | 'SENIOR' | 'TOURIST' | 'MIGRANT_WORKER';
 
@@ -137,8 +138,16 @@ export async function runAutonomousCycle(): Promise<{
     for (let i = 0; i < attempts; i++) {
       const flight = flights[Math.floor(Math.random() * flights.length)];
       const seg = SEGMENTS[Math.floor(Math.random() * SEGMENTS.length)];
-      const taxINR = Math.round((flight.baseFareINR * flight.gstRatePct) / 100);
-      const totalINR = flight.baseFareINR + taxINR;
+      const cabinClass: CabinClass =
+        seg.type === 'CORPORATE'
+          ? Math.random() < 0.45 ? 'BUSINESS' : 'PREMIUM_ECONOMY'
+          : seg.type === 'TOURIST' && Math.random() < 0.35
+            ? 'PREMIUM_ECONOMY'
+            : 'ECONOMY';
+      const quote = resolveCabinFare(flight, cabinClass);
+      const baseFareINR = quote.baseFareINR;
+      const taxINR = quote.taxINR;
+      const totalINR = quote.totalPriceWithTaxesINR;
       // Simulated competitor baseline +/- 10%
       const competitorINR = Math.round(totalINR * (0.94 + Math.random() * 0.18));
       const choiceProb = logisticChoiceProb(totalINR, competitorINR, seg);
@@ -153,7 +162,7 @@ export async function runAutonomousCycle(): Promise<{
           const pnr = makeSimPnr();
           const je = await postJournalEntry({
             simDate,
-            description: `ML simulated ticket (${seg.type}) on ${flight.flightNumber} PNR ${pnr}`,
+            description: `ML simulated ticket (${seg.type}, ${cabinClass}) on ${flight.flightNumber} PNR ${pnr}`,
             sourceModule: 'ML_DEMAND_SIM',
             referenceType: 'BOOKING',
             referenceId: pnr,
@@ -162,8 +171,8 @@ export async function runAutonomousCycle(): Promise<{
             dataLabel: 'SIMULATED',
             lines: [
               { accountCode: '1010', debitINR: totalINR, creditINR: 0, memo: 'Simulated cash received' },
-              { accountCode: '2100', debitINR: 0, creditINR: flight.baseFareINR, memo: 'Deferred ticket revenue' },
-              { accountCode: '2200', debitINR: 0, creditINR: taxINR, memo: 'GST payable' },
+              { accountCode: '2100', debitINR: 0, creditINR: baseFareINR, memo: `Deferred ticket revenue (${cabinClass})` },
+              { accountCode: '2200', debitINR: 0, creditINR: taxINR, memo: `GST payable (${quote.gstRatePct}%)` },
             ],
           });
           await BookingOrder.create({
@@ -175,7 +184,8 @@ export async function runAutonomousCycle(): Promise<{
             customerEmail: `${seg.type.toLowerCase()}.sim@bharatairlines.local`,
             passengers: [{ fullName: `${seg.type.replace('_', ' ')} Traveller (ML)` }],
             seatCount: 1,
-            baseFareINR: flight.baseFareINR,
+            cabinClass,
+            baseFareINR,
             taxINR,
             totalINR,
             paymentStatus: 'CAPTURED',
@@ -188,7 +198,7 @@ export async function runAutonomousCycle(): Promise<{
             at: new Date(),
             agentName: 'ML Customer-Choice Agent',
             action: 'TICKET_BOOKED',
-            detail: `${seg.type} chose ${flight.flightNumber} (p=${(choiceProb * 100).toFixed(0)}% vs competitor ₹${competitorINR.toLocaleString('en-IN')}) → PNR ${pnr}.`,
+            detail: `${seg.type} (${cabinClass}) chose ${flight.flightNumber} (p=${(choiceProb * 100).toFixed(0)}% vs competitor ₹${competitorINR.toLocaleString('en-IN')}) → PNR ${pnr}.`,
             dataLabel: 'SIMULATED',
           });
         }

@@ -1,3 +1,10 @@
+import {
+  buildCabinFaresMap,
+  sumCabinFaresMaps,
+  type CabinClass,
+  type CabinFaresMap,
+} from './cabinPricing';
+
 /** Passenger connection rules for published Bharat Airlines flights. */
 
 export const INDIA_AIRPORTS = new Set(['DEL', 'BOM', 'BLR', 'HYD', 'AMD', 'MAA', 'CCU', 'COK', 'GOI']);
@@ -52,12 +59,14 @@ export interface ScheduleLeg {
   seatsAvailable: number;
   baseFareINR: number;
   gstRatePct: number;
+  fareBuckets?: Array<{ code?: string; cabin: CabinClass; fareINR: number; seatsAllocated: number }>;
   status: string;
 }
 
 export interface PricedLeg extends ScheduleLeg {
   taxINR: number;
   totalPriceWithTaxesINR: number;
+  cabinFares: CabinFaresMap;
 }
 
 export interface BuiltConnection {
@@ -69,6 +78,7 @@ export interface BuiltConnection {
   baseFareINR: number;
   taxINR: number;
   totalPriceWithTaxesINR: number;
+  cabinFares: CabinFaresMap;
   legs: PricedLeg[];
 }
 
@@ -96,9 +106,17 @@ export function connectionLayoverMinutes(inbound: ConnectionLeg, outbound: Conne
   return Math.floor(layoverMs / 60_000);
 }
 
-function priceLeg(f: ScheduleLeg): PricedLeg {
-  const taxINR = Math.round((f.baseFareINR * f.gstRatePct) / 100);
-  return { ...f, taxINR, totalPriceWithTaxesINR: f.baseFareINR + taxINR };
+function priceLeg(f: ScheduleLeg, cabin: CabinClass = 'ECONOMY'): PricedLeg {
+  const cabinFares = buildCabinFaresMap(f);
+  const selected = cabinFares[cabin];
+  return {
+    ...f,
+    baseFareINR: selected.baseFareINR,
+    gstRatePct: selected.gstRatePct,
+    taxINR: selected.taxINR,
+    totalPriceWithTaxesINR: selected.totalPriceWithTaxesINR,
+    cabinFares,
+  };
 }
 
 function asDate(v: Date | string): Date {
@@ -114,7 +132,8 @@ export function buildConnections(
   origin: string,
   destination: string,
   inventory: ScheduleLeg[],
-  travelDate?: string
+  travelDate?: string,
+  cabin: CabinClass = 'ECONOMY'
 ): BuiltConnection[] {
   if (!origin || !destination || origin === destination) return [];
 
@@ -134,8 +153,9 @@ export function buildConnections(
       const gap = connectionLayoverMinutes(l1, l2);
       if (gap === null) continue;
 
-      const p1 = priceLeg(l1);
-      const p2 = priceLeg(l2);
+      const p1 = priceLeg(l1, cabin);
+      const p2 = priceLeg(l2, cabin);
+      const cabinFares = sumCabinFaresMaps(p1.cabinFares, p2.cabinFares);
       const elapsed = Math.round((asDate(l2.arrivalUtc).getTime() - asDate(l1.departureUtc).getTime()) / 60_000);
       found.push({
         connectionId: `${l1.flightNumber}-${l2.flightNumber}`,
@@ -146,6 +166,7 @@ export function buildConnections(
         baseFareINR: p1.baseFareINR + p2.baseFareINR,
         taxINR: p1.taxINR + p2.taxINR,
         totalPriceWithTaxesINR: p1.totalPriceWithTaxesINR + p2.totalPriceWithTaxesINR,
+        cabinFares,
         legs: [p1, p2],
       });
     }

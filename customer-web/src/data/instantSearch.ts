@@ -1,4 +1,15 @@
-import { formatAirportIsoDate } from './catalog';
+import { FARE_FAMILIES, formatAirportIsoDate, type FareClass } from './catalog';
+
+export interface CabinFareQuote {
+  cabin: FareClass;
+  baseFareINR: number;
+  gstRatePct: number;
+  taxINR: number;
+  totalPriceWithTaxesINR: number;
+  seatsAllocated: number;
+}
+
+export type CabinFaresMap = Record<FareClass, CabinFareQuote>;
 
 export interface SearchLeg {
   _id: string;
@@ -10,8 +21,11 @@ export interface SearchLeg {
   aircraftModel: string;
   seatsAvailable: number;
   baseFareINR: number;
+  gstRatePct?: number;
   taxINR: number;
   totalPriceWithTaxesINR: number;
+  fareBuckets?: Array<{ code?: string; cabin: FareClass; fareINR: number; seatsAllocated: number }>;
+  cabinFares?: CabinFaresMap;
   status?: string;
 }
 
@@ -26,7 +40,59 @@ export interface SearchOffer {
   baseFareINR: number;
   taxINR: number;
   totalPriceWithTaxesINR: number;
+  cabinFares: CabinFaresMap;
   legs: SearchLeg[];
+}
+
+export function resolveLegCabinFares(leg: SearchLeg): CabinFaresMap {
+  if (leg.cabinFares?.ECONOMY && leg.cabinFares?.PREMIUM_ECONOMY && leg.cabinFares?.BUSINESS) {
+    return leg.cabinFares;
+  }
+  const make = (cabin: FareClass): CabinFareQuote => {
+    const family = FARE_FAMILIES.find((f) => f.key === cabin)!;
+    const matching = (leg.fareBuckets ?? []).filter((b) => b.cabin === cabin && b.fareINR > 0);
+    const baseFareINR =
+      matching.length > 0
+        ? Math.min(...matching.map((b) => b.fareINR))
+        : Math.round(leg.baseFareINR * family.multiplier);
+    const gstRatePct = cabin === 'ECONOMY' ? (leg.gstRatePct ?? family.gstRatePct) : Math.max(leg.gstRatePct ?? 5, family.gstRatePct);
+    const taxINR = Math.round((baseFareINR * gstRatePct) / 100);
+    return {
+      cabin,
+      baseFareINR,
+      gstRatePct,
+      taxINR,
+      totalPriceWithTaxesINR: baseFareINR + taxINR,
+      seatsAllocated: matching.reduce((s, b) => s + b.seatsAllocated, 0),
+    };
+  };
+  return {
+    ECONOMY: make('ECONOMY'),
+    PREMIUM_ECONOMY: make('PREMIUM_ECONOMY'),
+    BUSINESS: make('BUSINESS'),
+  };
+}
+
+export function sumCabinFares(a: CabinFaresMap, b: CabinFaresMap): CabinFaresMap {
+  const combine = (cabin: FareClass): CabinFareQuote => {
+    const qa = a[cabin];
+    const qb = b[cabin];
+    const baseFareINR = qa.baseFareINR + qb.baseFareINR;
+    const taxINR = qa.taxINR + qb.taxINR;
+    return {
+      cabin,
+      baseFareINR,
+      gstRatePct: qa.gstRatePct,
+      taxINR,
+      totalPriceWithTaxesINR: baseFareINR + taxINR,
+      seatsAllocated: Math.min(qa.seatsAllocated, qb.seatsAllocated),
+    };
+  };
+  return {
+    ECONOMY: combine('ECONOMY'),
+    PREMIUM_ECONOMY: combine('PREMIUM_ECONOMY'),
+    BUSINESS: combine('BUSINESS'),
+  };
 }
 
 export interface ConnectingRouteSummary {
@@ -62,7 +128,8 @@ export function buildInstantOffers(
   origin: string,
   destination: string,
   travelDate: string,
-  inventory: SearchLeg[]
+  inventory: SearchLeg[],
+  cabinClass: FareClass = 'ECONOMY'
 ): SearchOffer[] {
   const o = origin.trim().toUpperCase();
   const d = destination.trim().toUpperCase();
@@ -72,19 +139,24 @@ export function buildInstantOffers(
 
   const direct = sellable
     .filter((f) => f.originIata === o && f.destinationIata === d && (!travelDate || formatAirportIsoDate(f.departureUtc, f.originIata) === travelDate))
-    .map<SearchOffer>((f) => ({
-      offerId: f.flightNumber,
-      kind: 'NONSTOP',
-      stops: 0,
-      viaHub: null,
-      layoverMinutes: 0,
-      elapsedMinutes: Math.max(30, Math.round((new Date(f.arrivalUtc).getTime() - new Date(f.departureUtc).getTime()) / 60_000)),
-      seatsAvailable: f.seatsAvailable,
-      baseFareINR: f.baseFareINR,
-      taxINR: f.taxINR,
-      totalPriceWithTaxesINR: f.totalPriceWithTaxesINR,
-      legs: [f],
-    }));
+    .map<SearchOffer>((f) => {
+      const cabinFares = resolveLegCabinFares(f);
+      const q = cabinFares[cabinClass];
+      return {
+        offerId: f.flightNumber,
+        kind: 'NONSTOP',
+        stops: 0,
+        viaHub: null,
+        layoverMinutes: 0,
+        elapsedMinutes: Math.max(30, Math.round((new Date(f.arrivalUtc).getTime() - new Date(f.departureUtc).getTime()) / 60_000)),
+        seatsAvailable: f.seatsAvailable,
+        baseFareINR: q.baseFareINR,
+        taxINR: q.taxINR,
+        totalPriceWithTaxesINR: q.totalPriceWithTaxesINR,
+        cabinFares,
+        legs: [f],
+      };
+    });
 
   const firstLegs = sellable.filter(
     (f) => f.originIata === o && f.destinationIata !== d && (!travelDate || formatAirportIsoDate(f.departureUtc, f.originIata) === travelDate)
@@ -103,6 +175,8 @@ export function buildInstantOffers(
       const id = `${l1.flightNumber}-${l2.flightNumber}`;
       if (seen.has(id)) continue;
       seen.add(id);
+      const cabinFares = sumCabinFares(resolveLegCabinFares(l1), resolveLegCabinFares(l2));
+      const q = cabinFares[cabinClass];
       connecting.push({
         offerId: id,
         kind: 'CONNECTING',
@@ -111,9 +185,10 @@ export function buildInstantOffers(
         layoverMinutes: gapMin,
         elapsedMinutes: Math.round((new Date(l2.arrivalUtc).getTime() - new Date(l1.departureUtc).getTime()) / 60_000),
         seatsAvailable: Math.min(l1.seatsAvailable, l2.seatsAvailable),
-        baseFareINR: l1.baseFareINR + l2.baseFareINR,
-        taxINR: l1.taxINR + l2.taxINR,
-        totalPriceWithTaxesINR: l1.totalPriceWithTaxesINR + l2.totalPriceWithTaxesINR,
+        baseFareINR: q.baseFareINR,
+        taxINR: q.taxINR,
+        totalPriceWithTaxesINR: q.totalPriceWithTaxesINR,
+        cabinFares,
         legs: [l1, l2],
       });
       if (connecting.length >= 12) break;
@@ -165,34 +240,67 @@ export function buildConnectingRouteSummaries(inventory: SearchLeg[]): Connectin
 }
 
 /**
- * Finds nearest available travel dates (direct or 1-stop) for a city pair so users never hit an empty dead-end.
+ * Builds a map of REAL bookable dates -> lowest fare (direct or 1-stop hub connection)
+ * strictly from live Command Center flights (ZERO invented fake dates or prices!).
+ */
+export function buildAvailableDatesMap(
+  origin: string,
+  destination: string,
+  inventory: SearchLeg[],
+  cabinClass: FareClass = 'ECONOMY'
+): Record<string, { minFareINR: number; stops: number; viaHub: string | null }> {
+  const o = origin.trim().toUpperCase();
+  const d = destination.trim().toUpperCase();
+  if (!o || !d || o === d) return {};
+
+  const map: Record<string, { minFareINR: number; stops: number; viaHub: string | null }> = {};
+  const sellable = inventory.filter(isSellable);
+  const candidateDates = new Set<string>();
+  for (const f of sellable) {
+    if (f.originIata === o) {
+      candidateDates.add(formatAirportIsoDate(f.departureUtc, f.originIata));
+    }
+  }
+  for (const date of candidateDates) {
+    const offers = buildInstantOffers(o, d, date, sellable, cabinClass);
+    if (offers.length > 0) {
+      const cheapest = offers.reduce((best, cur) =>
+        cur.totalPriceWithTaxesINR < best.totalPriceWithTaxesINR ? cur : best
+      );
+      map[date] = {
+        minFareINR: cheapest.totalPriceWithTaxesINR,
+        stops: cheapest.stops,
+        viaHub: cheapest.viaHub,
+      };
+    }
+  }
+  return map;
+}
+
+/**
+ * Finds nearest available travel dates (direct or 1-stop) sorted by proximity to targetDate,
+ * priced in the user's selected cabin class.
  */
 export function findNearestAvailableDates(
   origin: string,
   destination: string,
   inventory: SearchLeg[],
-  limit = 6
+  targetDate?: string,
+  limit = 6,
+  cabinClass: FareClass = 'ECONOMY'
 ): Array<{ date: string; minFareINR: number; stops: number; viaHub: string | null }> {
-  const o = origin.trim().toUpperCase();
-  const d = destination.trim().toUpperCase();
-  if (!o || !d || o === d) return [];
-
-  const dates = new Set<string>();
-  for (const f of inventory.filter(isSellable)) {
-    if (f.originIata === o) dates.add(formatAirportIsoDate(f.departureUtc, f.originIata));
+  const map = buildAvailableDatesMap(origin, destination, inventory, cabinClass);
+  const entries = Object.entries(map).map(([date, info]) => ({ date, ...info }));
+  if (targetDate && targetDate.match(/^\d{4}-\d{2}-\d{2}$/)) {
+    const targetMs = new Date(`${targetDate}T00:00:00Z`).getTime();
+    entries.sort(
+      (a, b) =>
+        Math.abs(new Date(`${a.date}T00:00:00Z`).getTime() - targetMs) -
+          Math.abs(new Date(`${b.date}T00:00:00Z`).getTime() - targetMs) ||
+        a.date.localeCompare(b.date)
+    );
+  } else {
+    entries.sort((a, b) => a.date.localeCompare(b.date));
   }
-  const results: Array<{ date: string; minFareINR: number; stops: number; viaHub: string | null }> = [];
-  for (const date of [...dates].sort()) {
-    const offers = buildInstantOffers(o, d, date, inventory);
-    if (offers.length > 0) {
-      results.push({
-        date,
-        minFareINR: offers[0].totalPriceWithTaxesINR,
-        stops: offers[0].stops,
-        viaHub: offers[0].viaHub,
-      });
-      if (results.length >= limit) break;
-    }
-  }
-  return results;
+  return entries.slice(0, limit).sort((a, b) => a.date.localeCompare(b.date));
 }

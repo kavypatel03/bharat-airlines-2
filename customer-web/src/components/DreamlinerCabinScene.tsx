@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { ContactShadows, MeshReflectorMaterial } from '@react-three/drei';
+import { ContactShadows } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   MOOD_PRESETS,
@@ -134,20 +134,11 @@ function FuselageArchitecture({
         />
       </mesh>
 
-      {/* REAL PLANAR REFLECTIONS — Polished travertine-marble & brass threshold strips at dividers & lobbies! */}
+      {/* Fast glossy beige-white marble threshold strips (ZERO extra reflector render passes -> 120fps mobile!) */}
       {[0.55, 9.95, 17.05].map((px) => (
         <mesh key={`refl-${px}`} position={[px, 0.003, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[0.92, HALF_WIDTH * 2 - 0.4]} />
-          <MeshReflectorMaterial
-            mirror={0.42}
-            blur={[220, 90]}
-            resolution={512}
-            mixBlur={0.9}
-            mixStrength={0.85}
-            roughness={0.28}
-            metalness={0.18}
-            color="#d8cfc0"
-          />
+          <meshStandardMaterial color="#efe8db" roughness={0.14} metalness={0.18} />
         </mesh>
       ))}
 
@@ -176,17 +167,15 @@ function FuselageArchitecture({
         </group>
       ))}
 
-      {/* Smooth pearl-limestone curved fuselage liner (procedural noise + normal + roughness + AO + clearcoat!) */}
+      {/* Crisp architectural white fuselage liner (fast Standard PBR for 120fps mobile!) */}
       <mesh geometry={wallGeo} receiveShadow>
-        <meshPhysicalMaterial
+        <meshStandardMaterial
           map={tex.wallLiner.map}
           normalMap={tex.wallLiner.normalMap}
-          normalScale={new THREE.Vector2(0.45, 0.45)}
+          normalScale={new THREE.Vector2(0.32, 0.32)}
           roughnessMap={tex.wallLiner.roughnessMap}
           aoMap={tex.wallLiner.aoMap}
-          aoMapIntensity={0.45}
-          clearcoat={0.22}
-          clearcoatRoughness={0.38}
+          aoMapIntensity={0.35}
           metalness={0.04}
           side={THREE.DoubleSide}
         />
@@ -213,13 +202,7 @@ function FuselageArchitecture({
           return (
             <group key={`win-${wx}-${side}`} position={[wx, WINDOW_CENTER_Y, zBay]} rotation={[tiltX, rotY, 0]}>
               <mesh geometry={geos.windowSurround} castShadow receiveShadow>
-                <meshPhysicalMaterial
-                  color="#efeae1"
-                  roughness={0.36}
-                  clearcoat={0.35}
-                  clearcoatRoughness={0.28}
-                  metalness={0.05}
-                />
+                <meshStandardMaterial color="#faf9f6" roughness={0.32} metalness={0.05} />
               </mesh>
               <mesh position={[0, 0, -0.042]}>
                 <planeGeometry args={[0.34, 0.50]} />
@@ -295,13 +278,7 @@ function FuselageArchitecture({
           {[-1, 1].map((side) => (
             <group key={`sbin-${side}`} position={[bx, 2.34, side * 1.94]} rotation={[side * 0.28, 0, 0]}>
               <mesh geometry={geos.sideBin} castShadow receiveShadow>
-                <meshPhysicalMaterial
-                  color="#f3efe8"
-                  roughness={0.32}
-                  clearcoat={0.42}
-                  clearcoatRoughness={0.26}
-                  metalness={0.06}
-                />
+                <meshStandardMaterial color="#faf9f6" roughness={0.28} metalness={0.08} />
               </mesh>
               <mesh position={[0, -0.21, side * -0.25]}>
                 <boxGeometry args={[0.26, 0.025, 0.032]} />
@@ -315,13 +292,7 @@ function FuselageArchitecture({
           ))}
           <group position={[bx, 2.50, 0]}>
             <mesh geometry={geos.centerBin} castShadow receiveShadow>
-              <meshPhysicalMaterial
-                color="#f3efe8"
-                roughness={0.32}
-                clearcoat={0.42}
-                clearcoatRoughness={0.26}
-                metalness={0.06}
-              />
+              <meshStandardMaterial color="#faf9f6" roughness={0.28} metalness={0.08} />
             </mesh>
             {[-1, 1].map((side) => (
               <group key={`clatch-${side}`}>
@@ -346,21 +317,25 @@ function FuselageArchitecture({
         </mesh>
       ))}
 
-      {/* Warm Champagne-Limestone & Walnut Branded Bulkheads (NO dark green wall!) */}
+      {/* Warm White/Beige Marble & Royal Gold Branded Bulkheads */}
       <mesh position={[0.08, 1.48, 0]} rotation={[0, Math.PI / 2, 0]}>
         <planeGeometry args={[HALF_WIDTH * 2.02, 3.04]} />
-        <meshPhysicalMaterial map={tex.bulkhead} roughness={0.42} clearcoat={0.2} metalness={0.14} />
+        <meshStandardMaterial map={tex.bulkhead} roughness={0.36} metalness={0.14} />
       </mesh>
       <mesh position={[CABIN_LENGTH - 0.08, 1.48, 0]} rotation={[0, -Math.PI / 2, 0]}>
         <planeGeometry args={[HALF_WIDTH * 2.02, 3.04]} />
-        <meshPhysicalMaterial map={tex.bulkhead} roughness={0.42} clearcoat={0.2} metalness={0.14} />
+        <meshStandardMaterial map={tex.bulkhead} roughness={0.36} metalness={0.14} />
       </mesh>
     </group>
   );
 }
 
 /**
- * Architectural Partitioned & Curtained Class Divider Wall (Warm Bronze/Taupe Jaali Filigree + Slate Silk-Velvet Curtains!)
+ * Architectural Partitioned & Curtained Class Divider Arch
+ * Balanced 25% White / 25% Beige / 25% Royal Gold / 25% Brand Deep Green!
+ * Includes beveled portal columns, overhead header valance with recessed lighting,
+ * bracketed royal-gold curtain rod with rings, double-pleated silk-velvet curtains,
+ * and sculpted braided royal-gold tassel tiebacks.
  */
 function CurtainedClassDivider({
   x,
@@ -373,59 +348,121 @@ function CurtainedClassDivider({
 }) {
   return (
     <group position={[x, 0, 0]}>
-      {[-1.98, 1.98].map((z) => (
+      {/* Left, Right & Center Architectural White/Beige/Emerald Portal Walls */}
+      {[-1.98, 0, 1.98].map((z) => (
         <group key={`part-${z}`} position={[0, 1.06, z]}>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[0.12, 2.12, 1.32]} />
-            <meshStandardMaterial
-              map={tex.suiteFiligree}
-              normalMap={tex.suiteFiligreeNormal}
-              normalScale={new THREE.Vector2(0.8, 0.8)}
-              roughness={0.42}
-              metalness={0.28}
-            />
+          {/* Outer crisp white/beige architectural frame */}
+          <mesh receiveShadow>
+            <boxGeometry args={[0.14, 2.12, 1.36]} />
+            <meshStandardMaterial color="#f5f1e8" roughness={0.34} metalness={0.06} />
           </mesh>
-          <mesh position={[0, 0, z > 0 ? -0.665 : 0.665]}>
-            <boxGeometry args={[0.132, 2.12, 0.032]} />
-            <meshStandardMaterial color="#d2b06f" roughness={0.22} metalness={0.94} />
+          {/* Detailed recessed emerald & gold jaali inset panel (both faces!) */}
+          {[-0.073, 0.073].map((ox) => (
+            <mesh key={ox} position={[ox, 0.02, 0]} rotation={[0, ox > 0 ? Math.PI / 2 : -Math.PI / 2, 0]}>
+              <planeGeometry args={[1.22, 1.94]} />
+              <meshStandardMaterial
+                map={tex.suiteFiligree}
+                normalMap={tex.suiteFiligreeNormal}
+                normalScale={new THREE.Vector2(0.7, 0.7)}
+                roughness={0.38}
+                metalness={0.28}
+              />
+            </mesh>
+          ))}
+          {/* Brushed royal-gold edge pilaster moldings */}
+          {[-0.68, 0.68].map((off) => (
+            <group key={off} position={[0, 0, off]}>
+              <mesh>
+                <boxGeometry args={[0.165, 2.12, 0.038]} />
+                <meshStandardMaterial color="#c8a96a" roughness={0.24} metalness={0.88} />
+              </mesh>
+              <mesh position={[0, -0.98, 0]}>
+                <boxGeometry args={[0.19, 0.16, 0.06]} />
+                <meshStandardMaterial color="#c8a96a" roughness={0.22} metalness={0.9} />
+              </mesh>
+            </group>
+          ))}
+          {/* Base kick plinth in brand emerald */}
+          <mesh position={[0, -1.0, 0]}>
+            <boxGeometry args={[0.155, 0.12, 1.38]} />
+            <meshStandardMaterial color="#0e3d37" roughness={0.42} metalness={0.18} />
           </mesh>
         </group>
       ))}
-      <group position={[0, 1.06, 0]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[0.12, 2.12, 1.32]} />
-          <meshStandardMaterial
-            map={tex.suiteFiligree}
-            normalMap={tex.suiteFiligreeNormal}
-            normalScale={new THREE.Vector2(0.8, 0.8)}
-            roughness={0.4}
-            metalness={0.3}
-          />
+
+      {/* Sculpted Continuous Header Valance Arch across BOTH aisles with subtle gold LED cove */}
+      <group position={[0, 2.16, 0]}>
+        <mesh>
+          <boxGeometry args={[0.18, 0.16, 5.18]} />
+          <meshStandardMaterial color="#f5f1e8" roughness={0.32} metalness={0.08} />
         </mesh>
-        {[-0.665, 0.665].map((off) => (
-          <mesh key={off} position={[0, 0, off]}>
-            <boxGeometry args={[0.132, 2.12, 0.032]} />
-            <meshStandardMaterial color="#d2b06f" roughness={0.22} metalness={0.94} />
+        <mesh position={[0, -0.075, 0]}>
+          <boxGeometry args={[0.20, 0.026, 5.2]} />
+          <meshStandardMaterial color="#c8a96a" roughness={0.2} metalness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.075, 0]}>
+          <boxGeometry args={[0.20, 0.024, 5.2]} />
+          <meshStandardMaterial color="#c8a96a" roughness={0.2} metalness={0.9} />
+        </mesh>
+        {/* Soft recessed warm light under arch */}
+        {[-0.99, 0.99].map((az) => (
+          <mesh key={`archglow-${az}`} position={[0, -0.09, az]}>
+            <boxGeometry args={[0.08, 0.012, 0.56]} />
+            <meshBasicMaterial color="#ffe4b5" />
           </mesh>
         ))}
       </group>
+
+      {/* Lush Double-Pleated Emerald Silk-Velvet Curtains with Bracketed Gold Rods, Rings & Tiebacks */}
       {[-0.99, 0.99].map((az) => (
         <group key={`curt-${az}`}>
-          <mesh position={[0, 2.08, az]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.018, 0.018, 0.72, 12]} />
-            <meshStandardMaterial color="#d2b06f" roughness={0.2} metalness={0.94} />
+          {/* Heavy Royal Gold Curtain Rod + Wall Brackets */}
+          <mesh position={[0, 2.04, az]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.018, 0.018, 0.72, 10]} />
+            <meshStandardMaterial color="#c8a96a" roughness={0.2} metalness={0.92} />
           </mesh>
+          {[-0.31, 0.31].map((bz) => (
+            <mesh key={`br-${bz}`} position={[0, 2.06, az + bz]}>
+              <sphereGeometry args={[0.026, 8, 8]} />
+              <meshStandardMaterial color="#c8a96a" roughness={0.2} metalness={0.92} />
+            </mesh>
+          ))}
+          {/* Curtain carrier rings */}
+          {[-0.26, -0.18, -0.10, -0.02, 0.06, 0.14, 0.22].map((rz) => (
+            <mesh key={`rg-${rz}`} position={[0, 2.04, az + rz]} rotation={[0, Math.PI / 2, 0]}>
+              <torusGeometry args={[0.026, 0.005, 6, 12]} />
+              <meshStandardMaterial color="#d8b878" roughness={0.22} metalness={0.92} />
+            </mesh>
+          ))}
+
+          {/* Gathered lush curtain panel + braided gold tieback rope & tassel */}
           <group
-            position={[0.02, 1.04, az + (az > 0 ? 0.16 : -0.16)]}
+            position={[0.02, 1.02, az + (az > 0 ? 0.17 : -0.17)]}
             rotation={[0, az > 0 ? Math.PI / 2 : -Math.PI / 2, 0]}
           >
-            <mesh geometry={geos.curtainPanel} castShadow receiveShadow>
-              <meshStandardMaterial map={tex.curtainVelvet} roughness={0.86} metalness={0.05} side={THREE.DoubleSide} />
+            <mesh geometry={geos.curtainPanel} receiveShadow>
+              <meshStandardMaterial
+                map={tex.curtainVelvet}
+                roughness={0.78}
+                metalness={0.08}
+                side={THREE.DoubleSide}
+              />
             </mesh>
-            <mesh position={[0.09, -0.24, 0.01]} rotation={[0, 0, 0.12]}>
-              <torusGeometry args={[0.11, 0.018, 10, 20, Math.PI]} />
-              <meshStandardMaterial color="#e0be76" roughness={0.24} metalness={0.92} />
+            {/* Double-layered rear sheer lining for rich volumetric depth */}
+            <mesh geometry={geos.curtainPanel} position={[0, 0, -0.035]} scale={[0.96, 0.99, 0.7]}>
+              <meshStandardMaterial color="#eae2d2" roughness={0.85} side={THREE.DoubleSide} />
             </mesh>
+            {/* Braided royal-gold tieback collar & hanging tassel */}
+            <group position={[0.09, -0.22, 0.015]} rotation={[0, 0, 0.08]}>
+              <mesh>
+                <torusGeometry args={[0.108, 0.02, 8, 16, Math.PI]} />
+                <meshStandardMaterial color="#d8b56c" roughness={0.22} metalness={0.9} />
+              </mesh>
+              <mesh position={[-0.09, -0.09, 0.02]}>
+                <cylinderGeometry args={[0.012, 0.028, 0.14, 10]} />
+                <meshStandardMaterial color="#c8a96a" roughness={0.32} metalness={0.82} />
+              </mesh>
+            </group>
           </group>
         </group>
       ))}
@@ -942,7 +979,7 @@ function FlagshipEconomySeat({
   );
 }
 
-export function DreamlinerCabinScene({ mood }: { mood: MoodKey }) {
+export function DreamlinerCabinScene({ mood, isMobile = false }: { mood: MoodKey; isMobile?: boolean }) {
   const moodPreset = MOOD_PRESETS[mood];
   const tex = useMemo(() => createStaticCabinTextures(), []);
   const geos = useMemo(() => createSharedCabinGeometries(), []);
@@ -962,12 +999,13 @@ export function DreamlinerCabinScene({ mood }: { mood: MoodKey }) {
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
-    if (t - lastDrawRef.current >= 0.05) {
+    // Smooth 10fps animated IFE texture refresh (huge mobile GPU bandwidth savings!)
+    if (t - lastDrawRef.current >= (isMobile ? 0.14 : 0.09)) {
       lastDrawRef.current = t;
       ad.drawFrame(t);
     }
     if (groupRef.current) {
-      groupRef.current.position.y = Math.sin(t * 0.45) * 0.0025;
+      groupRef.current.position.y = Math.sin(t * 0.45) * 0.002;
     }
   });
 
@@ -978,40 +1016,30 @@ export function DreamlinerCabinScene({ mood }: { mood: MoodKey }) {
   return (
     <group ref={groupRef}>
       <color attach="background" args={[moodPreset.fogColor]} />
-      <fog attach="fog" args={[moodPreset.fogColor, 17, 42]} />
+      <fog attach="fog" args={[moodPreset.fogColor, 18, 44]} />
 
-      <hemisphereLight args={[moodPreset.hemiTop, moodPreset.hemiBottom, moodPreset.hemiIntensity]} />
-      <ambientLight color={moodPreset.ambient} intensity={moodPreset.ambientIntensity} />
+      {/* Ultra-fast high-FPS lighting rig: 1 hemi + 1 key sun + baked ContactShadows (zero dynamic pointLights!) */}
+      <hemisphereLight args={[moodPreset.hemiTop, moodPreset.hemiBottom, moodPreset.hemiIntensity * 1.12]} />
+      <ambientLight color={moodPreset.ambient} intensity={moodPreset.ambientIntensity * 1.25} />
       <directionalLight
         position={[11, 7, 10]}
-        intensity={moodPreset.sunIntensity}
+        intensity={moodPreset.sunIntensity * 1.05}
         color={moodPreset.sunColor}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.025}
-        shadow-radius={4}
+        castShadow={!isMobile}
+        shadow-mapSize={isMobile ? [512, 512] : [1024, 1024]}
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.03}
       />
-      {[4.0, 12.5, 19.8, 23.5].map((lx) => (
-        <pointLight
-          key={lx}
-          position={[lx, 2.58, 0]}
-          color={moodPreset.cove}
-          intensity={moodPreset.coveIntensity * 1.35}
-          distance={13}
-          decay={2}
-        />
-      ))}
 
-      {/* Soft grounded Ambient Occlusion contact shadows everywhere under seats, plinths & walls! */}
+      {/* Baked 1-frame Ambient Occlusion contact shadows (0 ongoing GPU cost per frame!) */}
       <ContactShadows
         position={[CABIN_LENGTH / 2, 0.006, 0]}
         scale={[CABIN_LENGTH, HALF_WIDTH * 2]}
-        blur={2.2}
-        opacity={0.42}
-        far={1.6}
-        resolution={512}
-        color="#181f2b"
+        blur={2.0}
+        opacity={0.36}
+        far={1.5}
+        resolution={isMobile ? 256 : 512}
+        color="#142220"
         frames={1}
       />
 

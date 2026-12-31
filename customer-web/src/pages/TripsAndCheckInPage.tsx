@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Ticket, CheckCircle2, Accessibility, XCircle } from 'lucide-react';
+import { Ticket, CheckCircle2, Accessibility, XCircle, Armchair, X } from 'lucide-react';
 import { BoardingPassModal } from '../components/BoardingPassModal';
-import { formatAirportDay, formatAirportTime } from '../data/catalog';
+import { SeatSelectionStep } from '../components/SeatSelectionStep';
+import { formatAirportDay, formatAirportTime, type FareClass } from '../data/catalog';
 
 export interface SavedTrip {
   pnr: string;
@@ -14,9 +15,13 @@ export interface SavedTrip {
     destinationIata: string;
     departureUtc?: string;
     arrivalUtc?: string;
+    aircraftModel?: string;
   }>;
+  aircraftModel?: string;
+  segmentModels?: Record<string, string>;
   cabinClass: string;
   seatNumber?: string;
+  segmentSeats?: Record<string, string>;
   passengerName: string;
   baseFareINR: number;
   taxINR: number;
@@ -37,18 +42,38 @@ interface Props {
   onPayTrip: (pnr: string) => Promise<void>;
   onCancelTrip: (pnr: string) => Promise<void>;
   onCheckIn: (pnr: string) => void;
+  onUpdateTripSeats?: (pnr: string, primarySeat: string, segmentSeats: Record<string, string>) => void;
+  onOpen3DCabin?: () => void;
 }
 
-export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onCancelTrip, onCheckIn }: Props) {
+export function TripsAndCheckInPage({
+  trips,
+  checkedInPnrs,
+  busy,
+  onPayTrip,
+  onCancelTrip,
+  onCheckIn,
+  onUpdateTripSeats,
+  onOpen3DCabin,
+}: Props) {
   const [lookupPnr, setLookupPnr] = useState('');
   const [activePass, setActivePass] = useState<{
     trip: SavedTrip;
     segment: NonNullable<SavedTrip['segments']>[number];
   } | null>(null);
+  const [seatEditTrip, setSeatEditTrip] = useState<SavedTrip | null>(null);
+  const [draftPrimarySeat, setDraftPrimarySeat] = useState('');
+  const [draftSegSeats, setDraftSegSeats] = useState<Record<string, string>>({});
 
   const visible = lookupPnr.trim()
     ? trips.filter((t) => t.pnr.toUpperCase().includes(lookupPnr.trim().toUpperCase()))
     : trips;
+
+  const openSeatEditor = (trip: SavedTrip) => {
+    setSeatEditTrip(trip);
+    setDraftPrimarySeat(trip.seatNumber || '');
+    setDraftSegSeats(trip.segmentSeats ? { ...trip.segmentSeats } : {});
+  };
 
   return (
     <div style={{ display: 'grid', gap: 20 }}>
@@ -60,9 +85,97 @@ export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onC
           originIata={activePass.segment.originIata}
           destinationIata={activePass.segment.destinationIata}
           cabinClass={activePass.trip.cabinClass}
+          seatNumber={
+            activePass.trip.segmentSeats?.[activePass.segment.flightNumber] ||
+            activePass.trip.seatNumber
+          }
+          departureUtc={activePass.segment.departureUtc}
+          arrivalUtc={activePass.segment.arrivalUtc}
+          aircraftModel={
+            activePass.segment.aircraftModel ||
+            activePass.trip.segmentModels?.[activePass.segment.flightNumber] ||
+            activePass.trip.aircraftModel
+          }
           onClose={() => setActivePass(null)}
         />
       )}
+
+      {seatEditTrip && (() => {
+        const editSegments = (seatEditTrip.segments?.length
+          ? seatEditTrip.segments
+          : [{ flightNumber: seatEditTrip.flightNumber, originIata: seatEditTrip.originIata, destinationIata: seatEditTrip.destinationIata }]
+        ).map((seg) => ({
+          id: seg.flightNumber,
+          flightNumber: seg.flightNumber,
+          originIata: seg.originIata,
+          destinationIata: seg.destinationIata,
+          aircraftModel:
+            seg.aircraftModel ||
+            seatEditTrip.segmentModels?.[seg.flightNumber] ||
+            seatEditTrip.aircraftModel ||
+            'B787-9',
+        }));
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Change seat for ${seatEditTrip.pnr}`}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(6, 18, 16, 0.78)',
+              backdropFilter: 'blur(6px)',
+              zIndex: 120,
+              overflowY: 'auto',
+              padding: 16,
+            }}
+          >
+            <div className="surface-card" style={{ maxWidth: 1120, margin: '12px auto', padding: '18px 22px', display: 'grid', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.12em', color: 'var(--accent)', textTransform: 'uppercase' }}>
+                  Manage Seat · Booking {seatEditTrip.pnr}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close seat selector"
+                  onClick={() => setSeatEditTrip(null)}
+                  style={{ width: 32, height: 32, borderRadius: 9, border: '1px solid var(--border)', background: 'var(--bg-subtle)', display: 'grid', placeItems: 'center', cursor: 'pointer' }}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <SeatSelectionStep
+                cabinClass={(seatEditTrip.cabinClass as FareClass) || 'ECONOMY'}
+                flightNumber={editSegments[0].flightNumber}
+                originIata={editSegments[0].originIata}
+                destinationIata={editSegments[editSegments.length - 1].destinationIata}
+                aircraftModel={editSegments[0].aircraftModel}
+                segments={editSegments}
+                segmentSeats={draftSegSeats}
+                onSelectSegmentSeat={(segId, seat) =>
+                  setDraftSegSeats((prev) => ({ ...prev, [segId]: seat }))
+                }
+                selectedSeat={draftPrimarySeat}
+                onSelectSeat={setDraftPrimarySeat}
+                onOpen3DCabin={() => onOpen3DCabin?.()}
+                backLabel="Cancel"
+                continueLabel="Save Seat Selection ✓"
+                onBack={() => setSeatEditTrip(null)}
+                onContinue={() => {
+                  const firstId = editSegments[0].id;
+                  const finalPrimary = draftSegSeats[firstId] || draftPrimarySeat || seatEditTrip.seatNumber || '21A';
+                  onUpdateTripSeats?.(seatEditTrip.pnr, finalPrimary, {
+                    ...draftSegSeats,
+                    [firstId]: finalPrimary,
+                  });
+                  setSeatEditTrip(null);
+                }}
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       <section className="surface-card">
         <div className="pill pill-accent" style={{ marginBottom: 10 }}>Manage Booking</div>
@@ -104,14 +217,18 @@ export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onC
                   </div>
                   <h2 style={{ fontSize: 26 }}>{trip.originIata} → {trip.destinationIata}</h2>
                   <div style={{ display: 'grid', gap: 5, marginTop: 8 }}>
-                    {segments.map((segment, index) => (
-                      <p key={`${segment.flightNumber}-${index}`} style={{ margin: 0, fontSize: 13, color: 'var(--ink-secondary)' }}>
-                        Flight {index + 1}: <strong>{segment.flightNumber}</strong> · {segment.originIata}
-                        {segment.departureUtc && ` ${formatAirportTime(segment.departureUtc, segment.originIata)} (${formatAirportDay(segment.departureUtc, segment.originIata)})`}
-                        {' → '}{segment.destinationIata}
-                        {segment.arrivalUtc && ` ${formatAirportTime(segment.arrivalUtc, segment.destinationIata)} (${formatAirportDay(segment.arrivalUtc, segment.destinationIata)})`}
-                      </p>
-                    ))}
+                    {segments.map((segment, index) => {
+                      const legSeat = trip.segmentSeats?.[segment.flightNumber] || (index === 0 ? trip.seatNumber : undefined);
+                      return (
+                        <p key={`${segment.flightNumber}-${index}`} style={{ margin: 0, fontSize: 13, color: 'var(--ink-secondary)' }}>
+                          Flight {index + 1}: <strong>{segment.flightNumber}</strong> · {segment.originIata}
+                          {segment.departureUtc && ` ${formatAirportTime(segment.departureUtc, segment.originIata)} (${formatAirportDay(segment.departureUtc, segment.originIata)})`}
+                          {' → '}{segment.destinationIata}
+                          {segment.arrivalUtc && ` ${formatAirportTime(segment.arrivalUtc, segment.destinationIata)} (${formatAirportDay(segment.arrivalUtc, segment.destinationIata)})`}
+                          {legSeat && <> · Seat <strong>{legSeat}</strong></>}
+                        </p>
+                      );
+                    })}
                   </div>
                   <p style={{ margin: '6px 0', fontSize: 14, color: 'var(--ink-secondary)' }}>
                     Passenger: <strong>{trip.passengerName}</strong> · Cabin: {trip.cabinClass.replace('_', ' ')}{trip.seatNumber ? <> · Seat: <strong>{trip.seatNumber}</strong></> : null}
@@ -156,16 +273,26 @@ export function TripsAndCheckInPage({ trips, checkedInPnrs, busy, onPayTrip, onC
                       Online Check-In
                     </button>
                   )}
-                  {isCheckedIn && (
+                  {trip.ticketStatus === 'ISSUED' && (
                     segments.map((segment, index) => (
                       <button
                         key={`${segment.flightNumber}-${index}`}
-                        className="btn-primary"
+                        className={isCheckedIn ? 'btn-primary' : 'btn-outline'}
                         onClick={() => setActivePass({ trip, segment })}
                       >
                         Boarding Pass · {segment.flightNumber}
                       </button>
                     ))
+                  )}
+                  {trip.ticketStatus !== 'CANCELLED' && trip.ticketStatus !== 'FLOWN' && onUpdateTripSeats && (
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      onClick={() => openSeatEditor(trip)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                    >
+                      <Armchair size={14} /> Change Seat
+                    </button>
                   )}
                   {trip.ticketStatus !== 'CANCELLED' && trip.ticketStatus !== 'FLOWN' && (
                     <button className="btn-outline" disabled={busy} onClick={() => void onCancelTrip(trip.pnr)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>

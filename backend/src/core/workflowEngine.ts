@@ -83,21 +83,10 @@ export async function pushMdUpdate(input: {
   );
 }
 
-function buildFareBuckets(baseFareINR: number, seatsTotal: number): IFareBucket[] {
-  const bizSeats = Math.max(4, Math.round(seatsTotal * 0.1));
-  const peSeats = Math.max(6, Math.round(seatsTotal * 0.15));
-  const ecoSeats = Math.max(10, seatsTotal - bizSeats - peSeats);
-  const saverSeats = Math.round(ecoSeats * 0.35);
-  const classicSeats = Math.round(ecoSeats * 0.4);
-  const flexSeats = Math.max(1, ecoSeats - saverSeats - classicSeats);
+import { buildCabinFareBuckets } from './cabinPricing';
 
-  return [
-    { code: 'ECO_SAVER', cabin: 'ECONOMY', fareINR: Math.round(baseFareINR), seatsAllocated: saverSeats },
-    { code: 'ECO_CLASSIC', cabin: 'ECONOMY', fareINR: Math.round(baseFareINR * 1.18), seatsAllocated: classicSeats },
-    { code: 'ECO_FLEX', cabin: 'ECONOMY', fareINR: Math.round(baseFareINR * 1.38), seatsAllocated: flexSeats },
-    { code: 'PREM_ECO', cabin: 'PREMIUM_ECONOMY', fareINR: Math.round(baseFareINR * 1.95), seatsAllocated: peSeats },
-    { code: 'BUSINESS', cabin: 'BUSINESS', fareINR: Math.round(baseFareINR * 3.4), seatsAllocated: bizSeats },
-  ];
+function buildFareBuckets(baseFareINR: number, seatsTotal: number): IFareBucket[] {
+  return buildCabinFareBuckets(baseFareINR, seatsTotal);
 }
 
 function getOrCreateStep(run: IWorkflowRun, name: string, agent: string): IWorkflowStep {
@@ -269,7 +258,7 @@ async function create14DaySchedule(input: {
           waitingForCrew: input.waitingForCrew,
           slotChecked: true,
           workflowRunId: input.workflowRunId,
-          fareBuckets: [],
+          fareBuckets: buildFareBuckets(input.baseFareINR, input.seatsTotal),
           dataLabel: 'MANUAL',
         },
       },
@@ -299,7 +288,7 @@ async function create14DaySchedule(input: {
           waitingForCrew: input.waitingForCrew,
           slotChecked: true,
           workflowRunId: input.workflowRunId,
-          fareBuckets: [],
+          fareBuckets: buildFareBuckets(input.baseFareINR, input.seatsTotal),
           dataLabel: 'MANUAL',
         },
       },

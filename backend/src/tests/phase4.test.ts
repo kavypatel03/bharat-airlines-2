@@ -289,4 +289,47 @@ describe('Bharat Airlines 2.0 — Phase 4 Commercial, Concurrency & Revenue Test
     const flightAfter = await FlightSchedule.findById(flight!._id).lean();
     expect(flightAfter!.seatsAvailable).toBe(seatsBefore - 1); // only flown booking still occupies a seat
   });
+
+  it('prices ECONOMY, PREMIUM_ECONOMY, and BUSINESS distinctly on search and enforces authoritative cabin fares on booking', async () => {
+    const searchEco = await request(app).get('/api/v1/public/flights/search?origin=DEL&destination=DXB&cabin=ECONOMY');
+    const searchBiz = await request(app).get('/api/v1/public/flights/search?origin=DEL&destination=DXB&cabin=BUSINESS');
+    expect(searchEco.status).toBe(200);
+    expect(searchBiz.status).toBe(200);
+
+    const ecoOffer = searchEco.body.data.offers[0];
+    const bizOffer = searchBiz.body.data.offers[0];
+    expect(ecoOffer.cabinFares.ECONOMY.totalPriceWithTaxesINR).toBeLessThan(
+      ecoOffer.cabinFares.PREMIUM_ECONOMY.totalPriceWithTaxesINR
+    );
+    expect(ecoOffer.cabinFares.PREMIUM_ECONOMY.totalPriceWithTaxesINR).toBeLessThan(
+      ecoOffer.cabinFares.BUSINESS.totalPriceWithTaxesINR
+    );
+    expect(bizOffer.baseFareINR).toBe(ecoOffer.cabinFares.BUSINESS.baseFareINR);
+    expect(bizOffer.totalPriceWithTaxesINR).toBe(ecoOffer.cabinFares.BUSINESS.totalPriceWithTaxesINR);
+    expect(bizOffer.cabinFares.BUSINESS.gstRatePct).toBe(12);
+    expect(ecoOffer.cabinFares.ECONOMY.gstRatePct).toBe(5);
+
+    const flightId = ecoOffer.legs[0]._id;
+    const bizBook = await request(app)
+      .post('/api/v1/bookings')
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'cabin-biz-booking-test')
+      .send({
+        flightScheduleId: flightId,
+        cabinClass: 'BUSINESS',
+        customerEmail: 'buyer@example.com',
+        passengers: [{ fullName: 'Vikram Singh', seatNumber: '2K' }],
+      });
+    expect(bizBook.status).toBe(201);
+    expect(bizBook.body.data.cabinClass).toBe('BUSINESS');
+    expect(bizBook.body.data.baseFareINR).toBe(ecoOffer.cabinFares.BUSINESS.baseFareINR);
+    expect(bizBook.body.data.taxINR).toBe(ecoOffer.cabinFares.BUSINESS.taxINR);
+    expect(bizBook.body.data.totalINR).toBe(ecoOffer.cabinFares.BUSINESS.totalPriceWithTaxesINR);
+
+    // Clean up held seat so DB state stays tidy
+    await request(app)
+      .post(`/api/v1/bookings/${bizBook.body.data.pnr}/cancel`)
+      .set('Authorization', `Bearer ${custToken}`)
+      .set('Idempotency-Key', 'cabin-biz-cancel-test');
+  });
 });

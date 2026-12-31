@@ -349,25 +349,44 @@ export function ModuleView({
                   <th style={thStyle}>Arrival (UTC / IST)</th>
                   <th style={thStyle}>Aircraft</th>
                   <th style={thStyle}>Seats Left</th>
-                  <th style={thStyle}>Total Fare</th>
+                  <th style={thStyle}>Cabin Fares (incl. GST)</th>
                   <th style={thStyle}>Status</th>
                 </tr>
               </thead>
               <tbody>
                 {scheduleRows.map((f: any) => {
-                  const baseINR = typeof f.baseFareINR === 'number' ? f.baseFareINR : undefined;
-                  const taxINR =
-                    typeof f.taxINR === 'number'
-                      ? f.taxINR
-                      : baseINR !== undefined
-                        ? Math.round((baseINR * (Number(f.gstRatePct ?? 5))) / 100)
-                        : undefined;
-                  const totalINR =
-                    typeof f.totalPriceWithTaxesINR === 'number'
-                      ? f.totalPriceWithTaxesINR
-                      : baseINR !== undefined && taxINR !== undefined
-                        ? baseINR + taxINR
-                        : undefined;
+                  const buckets = Array.isArray(f.fareBuckets) ? f.fareBuckets : [];
+                  const ecoBucket = buckets.filter((b: any) => b.cabin === 'ECONOMY' && b.fareINR > 0);
+                  const peBucket = buckets.filter((b: any) => b.cabin === 'PREMIUM_ECONOMY' && b.fareINR > 0);
+                  const bizBucket = buckets.filter((b: any) => b.cabin === 'BUSINESS' && b.fareINR > 0);
+                  const ecoBase =
+                    ecoBucket.length > 0
+                      ? Math.min(...ecoBucket.map((b: any) => Number(b.fareINR)))
+                      : typeof f.cabinFares?.ECONOMY?.baseFareINR === 'number'
+                        ? f.cabinFares.ECONOMY.baseFareINR
+                        : typeof f.baseFareINR === 'number'
+                          ? f.baseFareINR
+                          : undefined;
+                  const ecoGstPct = Number(f.gstRatePct ?? 5);
+                  const peBase =
+                    peBucket.length > 0
+                      ? Math.min(...peBucket.map((b: any) => Number(b.fareINR)))
+                      : typeof f.cabinFares?.PREMIUM_ECONOMY?.baseFareINR === 'number'
+                        ? f.cabinFares.PREMIUM_ECONOMY.baseFareINR
+                        : ecoBase !== undefined
+                          ? Math.round(ecoBase * 1.95)
+                          : undefined;
+                  const bizBase =
+                    bizBucket.length > 0
+                      ? Math.min(...bizBucket.map((b: any) => Number(b.fareINR)))
+                      : typeof f.cabinFares?.BUSINESS?.baseFareINR === 'number'
+                        ? f.cabinFares.BUSINESS.baseFareINR
+                        : ecoBase !== undefined
+                          ? Math.round(ecoBase * 3.4)
+                          : undefined;
+                  const ecoTotal = ecoBase !== undefined ? ecoBase + Math.round((ecoBase * ecoGstPct) / 100) : undefined;
+                  const peTotal = peBase !== undefined ? peBase + Math.round((peBase * Math.max(ecoGstPct, 12)) / 100) : undefined;
+                  const bizTotal = bizBase !== undefined ? bizBase + Math.round((bizBase * Math.max(ecoGstPct, 12)) / 100) : undefined;
 
                   return (
                     <tr key={f._id || `${f.flightNumber}-${f.departureUtc}`}>
@@ -384,9 +403,10 @@ export function ModuleView({
                       <td style={tdStyle}>{f.aircraftModel} ({f.aircraftRegistration})</td>
                       <td style={tdStyle}>{f.seatsAvailable ?? '—'} / {f.seatsTotal ?? '—'}</td>
                       <td style={tdStyle}>
-                        <strong>{totalINR !== undefined ? fmtINR(totalINR) : '—'}</strong>
-                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                          {baseINR !== undefined ? fmtINR(baseINR) : '—'} + {taxINR !== undefined ? fmtINR(taxINR) : '—'}
+                        <div style={{ display: 'grid', gap: 2, fontSize: 11.5, whiteSpace: 'nowrap' }}>
+                          <div><span style={{ color: 'var(--text-muted)' }}>Eco:</span> <strong>{ecoTotal !== undefined ? fmtINR(ecoTotal) : '—'}</strong></div>
+                          <div><span style={{ color: 'var(--text-muted)' }}>PE:</span> <strong>{peTotal !== undefined ? fmtINR(peTotal) : '—'}</strong></div>
+                          <div><span style={{ color: 'var(--accent)' }}>Biz:</span> <strong>{bizTotal !== undefined ? fmtINR(bizTotal) : '—'}</strong></div>
                         </div>
                       </td>
                       <td style={tdStyle}>

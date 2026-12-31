@@ -77,6 +77,7 @@ export const FARE_FAMILIES: Array<{
   key: FareClass;
   name: string;
   multiplier: number;
+  gstRatePct: number;
   baggage: string;
   seat: string;
   changes: string;
@@ -89,6 +90,7 @@ export const FARE_FAMILIES: Array<{
     key: 'ECONOMY',
     name: 'Economy Classic',
     multiplier: 1,
+    gstRatePct: 5,
     baggage: '25 kg check-in + 7 kg cabin',
     seat: 'Standard seat selection',
     changes: 'Date change with fare difference',
@@ -100,7 +102,8 @@ export const FARE_FAMILIES: Array<{
   {
     key: 'PREMIUM_ECONOMY',
     name: 'Premium Economy',
-    multiplier: 1.55,
+    multiplier: 1.95,
+    gstRatePct: 12,
     baggage: '30 kg check-in + 8 kg cabin',
     seat: '38-inch pitch, leg rest, priority boarding',
     changes: 'Reduced date change fee',
@@ -112,7 +115,8 @@ export const FARE_FAMILIES: Array<{
   {
     key: 'BUSINESS',
     name: 'Business Suite',
-    multiplier: 2.8,
+    multiplier: 3.4,
+    gstRatePct: 12,
     baggage: '40 kg check-in + 12 kg cabin',
     seat: '1-2-1 lie-flat direct aisle access',
     changes: 'Flexible change without penalty',

@@ -3,13 +3,21 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
 
+export interface AvailableDateFare {
+  minFareINR: number;
+  stops: number;
+  viaHub: string | null;
+}
+
 interface FareCalendarPickerProps {
   label?: string;
   value: string; // YYYY-MM-DD
   onChange: (dateStr: string) => void;
   origin: string;
   destination: string;
-  baseLiveTotalINR?: number; // Defined ONLY when backend actually operates this route
+  /** Real Command Center scheduled dates mapped to lowest fare (direct or 1-stop). ZERO fake dates! */
+  availableFaresByDate?: Record<string, AvailableDateFare>;
+  baseLiveTotalINR?: number;
   cabinMultiplier: number;
   reduceMotion: boolean;
 }
@@ -24,24 +32,13 @@ function formatDateKey(y: number, m: number, d: number): string {
   return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-function estimateDayFare(baseINR: number, targetDate: Date, today: Date): number {
-  const daysOut = Math.max(0, Math.round((targetDate.getTime() - today.getTime()) / 86_400_000));
-  const dow = targetDate.getDay();
-  // Real-airline curve: closer dates & weekends cost more, mid-week far out costs less
-  const leadFactor = daysOut <= 3 ? 1.28 : daysOut <= 7 ? 1.14 : daysOut <= 21 ? 1.0 : daysOut <= 45 ? 0.92 : 0.88;
-  const weekendFactor = dow === 5 || dow === 6 || dow === 0 ? 1.12 : dow === 2 || dow === 3 ? 0.94 : 1.0;
-  const wave = 1 + Math.sin(targetDate.getDate() * 0.7 + targetDate.getMonth()) * 0.04;
-  return Math.round((baseINR * leadFactor * weekendFactor * wave) / 50) * 50;
-}
-
 export function FareCalendarPicker({
   label = 'Departure',
   value,
   onChange,
   origin,
   destination,
-  baseLiveTotalINR,
-  cabinMultiplier,
+  availableFaresByDate,
   reduceMotion,
 }: FareCalendarPickerProps) {
   const [open, setOpen] = useState(false);
@@ -54,10 +51,12 @@ export function FareCalendarPicker({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
+
   const selectedDate = useMemo(() => {
     const parsed = value.match(/^\d{4}-\d{2}-\d{2}$/) ? new Date(`${value}T00:00:00`) : new Date();
     return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   }, [value]);
+
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
 
@@ -72,6 +71,11 @@ export function FareCalendarPicker({
     return d;
   }, []);
 
+  const allAvailableKeys = useMemo(
+    () => Object.keys(availableFaresByDate ?? {}).sort(),
+    [availableFaresByDate]
+  );
+
   const cells = useMemo(() => {
     const first = new Date(viewYear, viewMonth, 1);
     const startPad = first.getDay();
@@ -81,7 +85,7 @@ export function FareCalendarPicker({
       dateKey: string;
       day: number;
       isPast: boolean;
-      fareINR?: number;
+      fareInfo?: AvailableDateFare;
     } | null> = [];
 
     for (let i = 0; i < startPad; i++) list.push(null);
@@ -89,25 +93,35 @@ export function FareCalendarPicker({
     for (let d = 1; d <= daysInMonth; d++) {
       const dt = new Date(viewYear, viewMonth, d);
       const isPast = dt < today;
-      const fareINR =
-        !isPast && typeof baseLiveTotalINR === 'number' && baseLiveTotalINR > 0
-          ? estimateDayFare(baseLiveTotalINR * cabinMultiplier, dt, today)
-          : undefined;
-      list.push({ dateKey: formatDateKey(viewYear, viewMonth, d), day: d, isPast, fareINR });
+      const key = formatDateKey(viewYear, viewMonth, d);
+      const fareInfo = !isPast ? availableFaresByDate?.[key] : undefined;
+      list.push({ dateKey: key, day: d, isPast, fareInfo });
     }
     return list;
-  }, [viewYear, viewMonth, today, baseLiveTotalINR, cabinMultiplier]);
+  }, [viewYear, viewMonth, today, availableFaresByDate]);
 
-  const { minFare, maxFare } = useMemo(() => {
-    const fares = cells.filter((c): c is NonNullable<typeof c> => Boolean(c?.fareINR)).map((c) => c.fareINR!);
-    if (fares.length === 0) return { minFare: 0, maxFare: 0 };
-    return { minFare: Math.min(...fares), maxFare: Math.max(...fares) };
+  const { minFare, maxFare, monthBookableCount } = useMemo(() => {
+    const fares = cells
+      .filter((c): c is NonNullable<typeof c> => Boolean(c?.fareInfo))
+      .map((c) => c.fareInfo!.minFareINR);
+    if (fares.length === 0) return { minFare: 0, maxFare: 0, monthBookableCount: 0 };
+    return { minFare: Math.min(...fares), maxFare: Math.max(...fares), monthBookableCount: fares.length };
   }, [cells]);
 
   function shiftMonth(delta: number) {
     const next = new Date(viewYear, viewMonth + delta, 1);
     setViewYear(next.getFullYear());
     setViewMonth(next.getMonth());
+  }
+
+  function jumpToFirstAvailable() {
+    const firstKey = allAvailableKeys[0];
+    if (!firstKey) return;
+    const dt = new Date(`${firstKey}T00:00:00`);
+    setViewYear(dt.getFullYear());
+    setViewMonth(dt.getMonth());
+    onChange(firstKey);
+    setOpen(false);
   }
 
   const displayLabel = selectedDate.toLocaleDateString('en-IN', {
@@ -160,7 +174,7 @@ export function FareCalendarPicker({
                   display: 'grid',
                   placeItems: 'center',
                   padding: 16,
-                  background: 'rgba(22, 12, 26, 0.52)',
+                  background: 'rgba(10, 22, 20, 0.56)',
                   backdropFilter: 'blur(6px)',
                 }}
                 onClick={() => setOpen(false)}
@@ -178,123 +192,165 @@ export function FareCalendarPicker({
                     border: '1px solid var(--border)',
                     borderRadius: 18,
                     padding: 20,
-                    boxShadow: '0 28px 80px rgba(22,12,26,0.34)',
+                    boxShadow: '0 28px 80px rgba(10,22,20,0.34)',
                   }}
                 >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                <div>
-                  <h3 style={{ fontSize: 22, color: 'var(--brand)' }}>
-                    {MONTHS[viewMonth]} {viewYear}
-                  </h3>
-                  <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                    {origin} → {destination}{' '}
-                    {baseLiveTotalINR ? '· Estimated fares from live base' : '· No scheduled flights on this route'}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                    <div>
+                      <h3 style={{ fontSize: 22, color: 'var(--brand)', margin: 0 }}>
+                        {MONTHS[viewMonth]} {viewYear}
+                      </h3>
+                      <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 2 }}>
+                        {origin} → {destination}{' '}
+                        {allAvailableKeys.length > 0
+                          ? `· ${allAvailableKeys.length} live flight date${allAvailableKeys.length === 1 ? '' : 's'} synced`
+                          : '· No scheduled flights on this route'}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                      <button type="button" className="btn-outline" style={{ padding: '5px 7px' }} onClick={() => shiftMonth(-1)} aria-label="Previous month">
+                        <ChevronLeft size={15} />
+                      </button>
+                      <button type="button" className="btn-outline" style={{ padding: '5px 7px' }} onClick={() => shiftMonth(1)} aria-label="Next month">
+                        <ChevronRight size={15} />
+                      </button>
+                      <button type="button" className="btn-outline" style={{ padding: '5px 7px', marginLeft: 4 }} onClick={() => setOpen(false)} aria-label="Close calendar">
+                        <X size={15} />
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                  <button type="button" className="btn-outline" style={{ padding: '5px 7px' }} onClick={() => shiftMonth(-1)} aria-label="Previous month">
-                    <ChevronLeft size={15} />
-                  </button>
-                  <button type="button" className="btn-outline" style={{ padding: '5px 7px' }} onClick={() => shiftMonth(1)} aria-label="Next month">
-                    <ChevronRight size={15} />
-                  </button>
-                  <button type="button" className="btn-outline" style={{ padding: '5px 7px', marginLeft: 4 }} onClick={() => setOpen(false)} aria-label="Close calendar">
-                    <X size={15} />
-                  </button>
-                </div>
-              </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 6 }}>
-                {WEEKDAYS.map((w) => (
-                  <div key={w} style={{ textAlign: 'center', fontSize: 10, fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase' }}>
-                    {w}
-                  </div>
-                ))}
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 5 }}>
-                {cells.map((c, idx) => {
-                  if (!c) return <div key={`empty-${idx}`} />;
-                  const isSelected = c.dateKey === value;
-                  const isLowest = Boolean(c.fareINR && minFare && c.fareINR <= minFare * 1.03);
-                  const isHigh = Boolean(c.fareINR && maxFare && c.fareINR >= maxFare * 0.94 && maxFare > minFare);
-
-                  return (
-                    <motion.button
-                      key={c.dateKey}
-                      type="button"
-                      disabled={c.isPast}
-                      whileHover={c.isPast || reduceMotion ? undefined : { scale: 1.06 }}
-                      whileTap={c.isPast || reduceMotion ? undefined : { scale: 0.96 }}
-                      onClick={() => {
-                        onChange(c.dateKey);
-                        setOpen(false);
-                      }}
+                  {monthBookableCount === 0 && allAvailableKeys.length > 0 && (
+                    <div
                       style={{
+                        marginBottom: 12,
+                        padding: '8px 12px',
                         borderRadius: 10,
-                        padding: '7px 2px',
-                        minHeight: 48,
+                        background: 'var(--accent-soft)',
+                        border: '1px solid #DECBA2',
                         display: 'flex',
-                        flexDirection: 'column',
+                        justifyContent: 'space-between',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 2,
-                        cursor: c.isPast ? 'not-allowed' : 'pointer',
-                        border: isSelected
-                          ? '1.5px solid var(--brand)'
-                          : isLowest
-                          ? '1px solid #96C8AF'
-                          : '1px solid var(--border)',
-                        background: isSelected
-                          ? 'var(--brand)'
-                          : c.isPast
-                          ? 'var(--bg-subtle)'
-                          : isLowest
-                          ? 'var(--success-bg)'
-                          : '#FFFFFF',
-                        color: isSelected
-                          ? '#FFFFFF'
-                          : c.isPast
-                          ? '#B5AEBC'
-                          : 'var(--ink-primary)',
-                        opacity: c.isPast ? 0.6 : 1,
+                        gap: 8,
+                        fontSize: 11.5,
                       }}
                     >
-                      <span style={{ fontSize: 12, fontWeight: 700, lineHeight: 1 }}>{c.day}</span>
-                      <span
-                        style={{
-                          fontSize: 9,
-                          fontWeight: 600,
-                          lineHeight: 1,
-                          color: isSelected
-                            ? '#E5CFA0'
-                            : c.isPast
-                            ? 'transparent'
-                            : isLowest
-                            ? 'var(--success)'
-                            : isHigh
-                            ? 'var(--accent)'
-                            : 'var(--ink-muted)',
-                        }}
+                      <span>No flights scheduled in {MONTHS[viewMonth]}.</span>
+                      <button
+                        type="button"
+                        onClick={jumpToFirstAvailable}
+                        style={{ border: 'none', background: 'var(--brand)', color: '#FFFFFF', borderRadius: 6, padding: '4px 10px', fontSize: 11, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
                       >
-                        {c.fareINR ? `₹${(c.fareINR / 1000).toFixed(1)}k` : '—'}
-                      </span>
-                    </motion.button>
-                  );
-                })}
-              </div>
+                        Jump to {allAvailableKeys[0]}
+                      </button>
+                    </div>
+                  )}
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)', fontSize: 11, color: 'var(--ink-muted)' }}>
-                <div style={{ display: 'flex', gap: 12 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <span style={{ width: 9, height: 9, borderRadius: 3, background: 'var(--success-bg)', border: '1px solid #96C8AF' }} /> Lowest
-                  </span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <span style={{ width: 9, height: 9, borderRadius: 3, background: 'var(--brand)' }} /> Selected
-                  </span>
-                </div>
-                {minFare > 0 && <span>From <strong style={{ color: 'var(--success)' }}>₹{minFare.toLocaleString('en-IN')}</strong></span>}
-              </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 6 }}>
+                    {WEEKDAYS.map((w) => (
+                      <div key={w} style={{ textAlign: 'center', fontSize: 10, fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase' }}>
+                        {w}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 5 }}>
+                    {cells.map((c, idx) => {
+                      if (!c) return <div key={`empty-${idx}`} />;
+                      const isSelected = c.dateKey === value;
+                      const available = Boolean(c.fareInfo);
+                      const fareINR = c.fareInfo?.minFareINR;
+                      const isLowest = Boolean(fareINR && minFare && fareINR <= minFare * 1.03);
+                      const isHigh = Boolean(fareINR && maxFare && fareINR >= maxFare * 0.94 && maxFare > minFare);
+
+                      return (
+                        <motion.button
+                          key={c.dateKey}
+                          type="button"
+                          disabled={c.isPast || !available}
+                          title={
+                            c.isPast
+                              ? 'Past date'
+                              : available
+                                ? `${c.dateKey} · ₹${fareINR!.toLocaleString('en-IN')}${c.fareInfo!.stops > 0 ? ` (via ${c.fareInfo!.viaHub})` : ' (Nonstop)'}`
+                                : `No flight scheduled on ${c.dateKey}`
+                          }
+                          whileHover={c.isPast || !available || reduceMotion ? undefined : { scale: 1.06 }}
+                          whileTap={c.isPast || !available || reduceMotion ? undefined : { scale: 0.96 }}
+                          onClick={() => {
+                            onChange(c.dateKey);
+                            setOpen(false);
+                          }}
+                          style={{
+                            borderRadius: 10,
+                            padding: '7px 2px',
+                            minHeight: 50,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 2,
+                            cursor: c.isPast || !available ? 'not-allowed' : 'pointer',
+                            border: isSelected
+                              ? '1.5px solid var(--brand)'
+                              : isLowest
+                                ? '1px solid #96C8AF'
+                                : '1px solid var(--border)',
+                            background: isSelected
+                              ? 'var(--brand)'
+                              : !available || c.isPast
+                                ? 'var(--bg-subtle)'
+                                : isLowest
+                                  ? 'var(--success-bg)'
+                                  : '#FFFFFF',
+                            color: isSelected
+                              ? '#FFFFFF'
+                              : !available || c.isPast
+                                ? '#A5B0AE'
+                                : 'var(--ink-primary)',
+                            opacity: c.isPast ? 0.45 : available ? 1 : 0.65,
+                          }}
+                        >
+                          <span style={{ fontSize: 12, fontWeight: 700, lineHeight: 1 }}>{c.day}</span>
+                          <span
+                            style={{
+                              fontSize: 9,
+                              fontWeight: 700,
+                              lineHeight: 1,
+                              color: isSelected
+                                ? '#E5CFA0'
+                                : !available || c.isPast
+                                  ? '#B5AEBC'
+                                  : isLowest
+                                    ? 'var(--success)'
+                                    : isHigh
+                                      ? 'var(--accent)'
+                                      : 'var(--ink-secondary)',
+                            }}
+                          >
+                            {fareINR ? `₹${(fareINR / 1000).toFixed(1)}k` : '—'}
+                          </span>
+                          {available && c.fareInfo!.stops > 0 && (
+                            <span style={{ fontSize: 7.5, lineHeight: 1, color: isSelected ? '#F5DFAA' : 'var(--accent)', fontWeight: 700 }}>
+                              via {c.fareInfo!.viaHub}
+                            </span>
+                          )}
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)', fontSize: 11, color: 'var(--ink-muted)', flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span style={{ width: 9, height: 9, borderRadius: 3, background: 'var(--success-bg)', border: '1px solid #96C8AF' }} /> Scheduled
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span style={{ width: 9, height: 9, borderRadius: 3, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }} /> Unscheduled
+                      </span>
+                    </div>
+                    {minFare > 0 && <span>From <strong style={{ color: 'var(--success)' }}>₹{minFare.toLocaleString('en-IN')}</strong></span>}
+                  </div>
                 </motion.div>
               </motion.div>
             )}
