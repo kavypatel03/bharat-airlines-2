@@ -273,7 +273,7 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
             background: 'rgba(10, 14, 22, 0.94)',
             display: 'grid',
             placeItems: 'center',
-            padding: 24,
+            padding: '76px 24px 116px',
             zIndex: 20,
           }}
         >

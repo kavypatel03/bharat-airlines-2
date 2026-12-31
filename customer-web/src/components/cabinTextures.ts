@@ -111,7 +111,7 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  return [canvas, canvas.getContext('2d')!];
+  return [canvas, canvas.getContext('2d', { willReadFrequently: true })!];
 }
 
 function finalizeTexture(
@@ -407,7 +407,7 @@ export function createStaticCabinTextures(): StaticCabinTextures {
       hhCtx.fillRect(x, y, 2, 2);
     }
   }
-  const headrestLeather = packPbr(hc, hh, 1.9, 0.54, 0.78, 0.3);
+  const headrestLeather = packPbr(hc, hh, 0.45, 0.52, 0.72, 0.16);
 
   // 6. Satin Pearl-Limestone Composite Cabin Wall Liner (procedural micro-noise + subtle panel grain)
   const [wc, wCtx] = makeCanvas(256, 256);

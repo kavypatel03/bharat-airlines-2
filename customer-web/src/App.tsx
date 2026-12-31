@@ -58,6 +58,7 @@ interface FlightResult {
   baseFareINR: number;
   taxINR: number;
   totalPriceWithTaxesINR: number;
+  status?: string;
 }
 
 interface FlightOffer {
@@ -365,13 +366,20 @@ export default function App() {
   }, [trips]);
 
   const fareFamily = FARE_FAMILIES.find((f) => f.key === cabinClass)!;
+  const isBookable = (f: FlightResult) =>
+    (!f.status || f.status === 'SCHEDULED' || f.status === 'DELAYED') &&
+    f.seatsAvailable > 0 &&
+    new Date(f.departureUtc).getTime() > Date.now();
   const matchingOperatingFlight = operatingFlights.find(
-    (f) => f.originIata === origin.toUpperCase() && f.destinationIata === destination.toUpperCase()
+    (f) =>
+      isBookable(f) &&
+      f.originIata === origin.toUpperCase() &&
+      f.destinationIata === destination.toUpperCase()
   );
   const liveRoutePairs = Array.from(
     new Map(
       operatingFlights
-        .filter((flight) => flight.seatsAvailable > 0 && new Date(flight.departureUtc).getTime() > Date.now())
+        .filter(isBookable)
         .map((flight) => [`${flight.originIata}-${flight.destinationIata}`, flight])
     ).values()
   );
@@ -480,6 +488,7 @@ export default function App() {
       (f) =>
         f.originIata === routeOrigin &&
         f.destinationIata === routeDestination &&
+        (!f.status || f.status === 'SCHEDULED' || f.status === 'DELAYED') &&
         f.seatsAvailable > 0 &&
         new Date(f.departureUtc).getTime() > Date.now()
     );
