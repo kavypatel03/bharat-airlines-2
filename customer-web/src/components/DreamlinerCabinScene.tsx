@@ -556,8 +556,8 @@ function RoyalBusinessSuite({
       <mesh geometry={geos.bizSideRibbon} position={[-sideSign * 0.44, 0.08, 0]} scale={[1, 1.04, 1]} castShadow receiveShadow>
         <meshStandardMaterial color="#52463c" roughness={0.44} metalness={0.16} />
       </mesh>
-      <mesh position={[-sideSign * 0.44, 1.29, -0.45]}>
-        <boxGeometry args={[0.056, 0.024, 0.92]} />
+      <mesh position={[-sideSign * 0.44, 1.24, -0.50]}>
+        <boxGeometry args={[0.044, 0.018, 0.78]} />
         <meshStandardMaterial color="#d2b06f" roughness={0.2} metalness={0.94} />
       </mesh>
 
@@ -681,8 +681,8 @@ function RoyalBusinessSuite({
         </mesh>
       </group>
 
-      {/* Refined accent pillow (champagne gold) + subtle emerald signature throw (~5% brand pop!) */}
-      <mesh geometry={geos.bizPillow} position={[sideSign * 0.11, 0.64, -0.30]} rotation={[-0.2, 0, 0]} castShadow>
+      {/* Refined accent pillow (champagne gold, nestled flush against backrest!) + subtle emerald signature throw */}
+      <mesh geometry={geos.bizPillow} position={[sideSign * 0.11, 0.61, -0.355]} rotation={[-0.22, 0, 0]} castShadow>
         <meshStandardMaterial color="#c8a96a" roughness={0.82} />
       </mesh>
       <mesh geometry={geos.blanketFold} position={[sideSign * 0.11, 0.53, 0.06]} scale={[1.3, 1.1, 1.2]} castShadow>

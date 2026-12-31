@@ -33,10 +33,10 @@ function makePreset(
 }
 
 const STOPS: CameraPreset[] = [
-  makePreset('Royal Business', '1-2-1 Suites · Nose Front', [4.66, 1.44, 0.92], [3.35, 0.88, 1.98]),
-  makePreset('Premium Economy', '2-2-2 Layout · 42.5" Pitch', [10.22, 1.44, 0.98], [12.45, 0.80, 0.15]),
-  makePreset('Flagship Economy', '3-3-3 · 34" Pitch', [22.45, 1.42, 1.02], [18.25, 0.98, 1.30]),
-  makePreset('Class Dividers', 'Emerald Curtain & Arch', [12.15, 1.40, 0.96], [9.95, 1.12, 0.18]),
+  makePreset('Royal Business', '1-2-1 Suites · Nose Front', [5.25, 1.48, 0.68], [3.15, 0.90, 1.52]),
+  makePreset('Premium Economy', '2-2-2 Layout · 42.5" Pitch', [10.45, 1.48, 0.98], [12.65, 0.84, 0.25]),
+  makePreset('Flagship Economy', '3-3-3 · 34" Pitch', [22.45, 1.46, 0.98], [18.25, 0.98, 1.15]),
+  makePreset('Class Dividers', 'Emerald Curtain & Arch', [11.95, 1.50, 1.02], [9.95, 1.26, 0.68]),
 ];
 
 interface RigTarget {
@@ -312,17 +312,18 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      {/* Bottom Controls Dock (compact & mobile-ready with ‹ / › walk buttons) */}
+      {/* Bottom Controls Dock (zero clipping at 390px mobile!) */}
       <div
         style={{
           position: 'absolute',
-          bottom: 14,
+          bottom: 12,
           left: '50%',
           transform: 'translateX(-50%)',
-          width: 'min(95vw, 880px)',
+          width: 'min(96vw, 880px)',
+          boxSizing: 'border-box',
           padding: '10px 12px',
           borderRadius: 14,
-          background: 'rgba(10, 46, 42, 0.9)',
+          background: 'rgba(10, 46, 42, 0.92)',
           backdropFilter: 'blur(12px)',
           border: '1px solid rgba(200, 169, 106, 0.45)',
           display: 'grid',
@@ -331,20 +332,20 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
           zIndex: 30,
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', gap: 5, overflowX: 'auto', maxWidth: '100%' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', alignItems: 'center', minWidth: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, minWidth: 0 }}>
             {STOPS.map((s, i) => (
               <button
                 key={s.name}
                 type="button"
                 onClick={() => jumpTo(i)}
                 style={{
-                  padding: '6px 11px',
+                  padding: '6px 9px',
                   borderRadius: 8,
                   border: i === active ? '1px solid #e5c57f' : '1px solid rgba(255,255,255,0.2)',
                   background: i === active ? '#c8a96a' : 'rgba(255,255,255,0.08)',
                   color: i === active ? '#0a2e2a' : '#f9f8f4',
-                  fontSize: 11.5,
+                  fontSize: 11,
                   fontWeight: 700,
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
@@ -355,7 +356,7 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
             ))}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', minWidth: 0 }}>
             <button
               type="button"
               onClick={() => walkAisle(-1.6)}
@@ -372,14 +373,14 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
             >
               <ChevronRight size={14} />
             </button>
-            <Sparkles size={12} color="#e5c57f" style={{ marginLeft: 4 }} />
+            <Sparkles size={12} color="#e5c57f" style={{ marginLeft: 2 }} />
             {(Object.keys(MOOD_PRESETS) as MoodKey[]).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMood(m)}
                 style={{
-                  padding: '5px 9px',
+                  padding: '5px 8px',
                   borderRadius: 7,
                   border: mood === m ? '1px solid #e5c57f' : '1px solid rgba(255,255,255,0.18)',
                   background: mood === m ? 'rgba(200,169,106,0.22)' : 'transparent',
@@ -395,7 +396,7 @@ export function CabinTourModal({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         </div>
-        <p style={{ margin: 0, textAlign: 'center', fontSize: 10.5, color: '#b5ccc6' }}>
+        <p className="hide-mobile" style={{ margin: 0, textAlign: 'center', fontSize: 10.5, color: '#b5ccc6' }}>
           Swipe or drag to look around · Use ‹ / › or scroll to walk the aisle · Esc to close
         </p>
       </div>
